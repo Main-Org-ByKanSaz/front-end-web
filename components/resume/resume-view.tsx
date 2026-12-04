@@ -2,176 +2,143 @@ import { Fragment, type ReactNode } from "react";
 
 import type { Resume } from "@/data/resume";
 
-import {
-  BriefcaseIcon,
-  ContactIcon,
-  GearIcon,
-  GithubIcon,
-  GraduationIcon,
-  MailIcon,
-  PhoneIcon,
-  PinIcon,
-  UserIcon,
-} from "./icons";
+// Colours taken from the PDF résumé.
+const SIDE = "bg-[#1d2b3e]";
+const SIDE_TEXT = "text-[#dbe3ee]";
+const ACCENT = "text-[#1f5fa8]";
+const INK = "text-[#1d2430]";
+const MUTED = "text-[#5b6575]";
 
-// Colours taken from the PDF.
-const GREEN = "bg-[#8fd975]";
-const GREY_PANEL = "bg-[#b3b3b3]";
-const TEXT = "text-[#5c5c5c]";
-
-/** An A4 résumé page. Every section is built from the data passed in. */
+/** A résumé page that fills the window on screen and prints as one A4 page. */
 export function ResumeView({ data }: { data: Resume }) {
   const { photo } = data;
+  // Newest first, as in the PDF.
+  const experience = [...data.experience].reverse();
+  const education = [...data.education].reverse();
 
   return (
     <article
-      className={`relative mx-auto w-full max-w-[794px] overflow-hidden ${GREEN} ${TEXT} md:flex md:min-h-[1123px] print:min-h-[1123px] print:flex print:h-[297mm] print:w-[210mm] print:max-w-none print:overflow-hidden`}
+      className={`relative min-h-dvh w-full bg-white ${INK} md:flex print:flex print:h-[297mm] print:min-h-0 print:w-[210mm] print:overflow-hidden`}
     >
       {/* Left column: photo, about, contact, skills */}
-      <aside className="relative md:ml-[44px] print:ml-[44px] md:w-[336px] print:w-[336px] md:shrink-0 print:shrink-0">
-        {/* The grey panel starts behind the lower half of the photo. */}
-        <div
-          className={`absolute inset-x-0 top-[160px] bottom-0 ${GREY_PANEL}`}
-        />
+      <aside
+        className={`${SIDE} ${SIDE_TEXT} px-7 pt-10 pb-8 md:w-[300px] md:shrink-0 lg:w-[320px] print:w-[70mm] print:shrink-0 print:px-[7mm] print:pt-[12mm]`}
+      >
+        <div className="mx-auto mb-8 size-44 overflow-hidden rounded-full border-[3px] border-white">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={photo.src}
+            alt={`${data.firstName} ${data.lastName}`}
+            className="size-full object-cover"
+            style={{
+              transform: `scale(${photo.zoom ?? 1})`,
+              transformOrigin: photo.focus ?? "50% 50%",
+              objectPosition: photo.focus ?? "50% 50%",
+            }}
+          />
+        </div>
 
-        <div className="relative mx-auto mt-8 size-[300px] rounded-full bg-[#f3f1ee] p-[30px] sm:mt-9 print:mt-9 sm:size-[320px] print:size-[320px] sm:p-[32px] print:p-[32px]">
-          <div className="size-full overflow-hidden rounded-full border-4 border-[#5c5c5c]">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={photo.src}
-              alt={`${data.firstName} ${data.lastName}`}
-              className="size-full object-cover"
-              style={{
-                transform: `scale(${photo.zoom ?? 1})`,
-                transformOrigin: photo.focus ?? "50% 50%",
-                objectPosition: photo.focus ?? "50% 50%",
-              }}
-            />
+        <SideSection title="เกี่ยวกับฉัน">
+          <div className="space-y-1 text-sm leading-relaxed">
+            {data.about.map((paragraph) => (
+              <p key={paragraph}>{paragraph}</p>
+            ))}
           </div>
-        </div>
+        </SideSection>
 
-        <div className="relative space-y-6 px-8 pt-5 pb-8 text-white sm:px-12 print:px-12">
-          <SideSection icon={<UserIcon className="size-6" />} title="เกี่ยวกับฉัน">
-            <div className="space-y-1 text-sm leading-[1.6] font-light">
-              {data.about.map((paragraph) => (
-                <p key={paragraph} className="indent-4 text-justify">
-                  {paragraph}
-                </p>
-              ))}
-            </div>
-          </SideSection>
-
-          <SideSection icon={<ContactIcon className="size-6" />} title="ติดต่อ">
-            <ul className="space-y-2 text-base font-light">
-              <ContactRow icon={<PhoneIcon className="size-5" />}>
-                <a href={`tel:${data.contact.phone}`}>{data.contact.phone}</a>
-              </ContactRow>
-              <ContactRow icon={<MailIcon className="size-5" />}>
-                <a href={`mailto:${data.contact.email}`} className="break-all">
-                  {data.contact.email}
-                </a>
-              </ContactRow>
-              <ContactRow icon={<GithubIcon className="size-5" />}>
-                <a
-                  href={`https://${data.contact.github.replace(/^https?:\/\//, "")}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {/* A long link breaks after a slash, not in the middle of a word. */}
-                  {data.contact.github.split("/").map((part, index) => (
-                    <Fragment key={index}>
-                      {index > 0 && (
-                        <>
-                          /<wbr />
-                        </>
-                      )}
-                      <span className="whitespace-nowrap">{part}</span>
-                    </Fragment>
-                  ))}
-                </a>
-              </ContactRow>
-              <ContactRow icon={<PinIcon className="size-5" />}>
-                {data.contact.address.map((line) => (
-                  <span key={line} className="block">
-                    {line}
-                  </span>
+        <SideSection title="ติดต่อ">
+          <dl className="space-y-1.5 text-sm">
+            <ContactRow label="โทร">
+              <a href={`tel:${data.contact.phone.replace(/-/g, "")}`}>{data.contact.phone}</a>
+            </ContactRow>
+            <ContactRow label="อีเมล">
+              <a href={`mailto:${data.contact.email}`} className="break-all">
+                {data.contact.email}
+              </a>
+            </ContactRow>
+            <ContactRow label="GitHub">
+              <a
+                href={`https://${data.contact.github.replace(/^https?:\/\//, "")}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {/* A long link breaks after a slash, not in the middle of a word. */}
+                {data.contact.github.split("/").map((part, index) => (
+                  <Fragment key={index}>
+                    {index > 0 && (
+                      <>
+                        /<wbr />
+                      </>
+                    )}
+                    <span className="whitespace-nowrap">{part}</span>
+                  </Fragment>
                 ))}
-              </ContactRow>
-            </ul>
-          </SideSection>
+              </a>
+            </ContactRow>
+            <ContactRow label="ที่อยู่">{data.contact.address.join(" ")}</ContactRow>
+          </dl>
+        </SideSection>
 
-          <SideSection icon={<GearIcon className="size-7" />} title="Skills">
-            <ul className="columns-2 gap-4 text-sm font-light">
-              {data.skills.map((skill) => (
-                <li key={skill} className="ml-4 list-disc break-inside-avoid">
-                  {skill}
-                </li>
-              ))}
-            </ul>
-          </SideSection>
-        </div>
+        <SideSection title="ทักษะ (Skills)">
+          <ul className="flex flex-wrap gap-1.5 text-[13px]">
+            {data.skills.map((skill) => (
+              <li key={skill} className="rounded bg-[#2c3e57] px-2 py-0.5">
+                {skill}
+              </li>
+            ))}
+          </ul>
+        </SideSection>
       </aside>
 
-      {/* Right column: name, education, experience */}
-      <main className="flex-1 px-6 pt-10 pb-8 sm:px-9 print:px-9 md:pt-[48px] print:pt-[48px] md:pr-8 print:pr-8 md:pl-9 print:pl-9">
-        <header className="mb-6">
-          <h1 className="text-5xl leading-[1.1] font-bold sm:text-[54px] print:text-[54px]">
-            <span className="block">{data.firstName}</span>
-            <span className="block pl-12">{data.lastName}</span>
-          </h1>
-          <p className="mt-2 text-lg sm:text-[21px] print:text-[21px]">{data.title}</p>
-        </header>
+      {/* Right column: name, experience, education */}
+      <main className="flex-1 px-6 pt-10 pb-10 sm:px-10 lg:px-14 print:px-[10mm] print:pt-[12mm]">
+        <div className="max-w-4xl">
+          <header className="mb-8">
+            <h1 className="text-4xl leading-tight font-bold sm:text-5xl print:text-[32pt]">
+              {data.firstName} {data.lastName}
+            </h1>
+            <p className={`mt-1 text-lg font-semibold sm:text-xl ${ACCENT}`}>{data.title}</p>
+          </header>
 
-        <MainSection
-          icon={<GraduationIcon className="size-11" />}
-          title="การศึกษา"
-        >
-          {data.education.map((item) => (
-            <TimelineItem key={`${item.period}-${item.school}`} period={item.period}>
-              <p className="text-sm font-semibold">{item.school}</p>
-              <p className="pl-1 text-sm">{item.program}</p>
-            </TimelineItem>
-          ))}
-        </MainSection>
+          <MainSection title="ประสบการณ์การทำงาน">
+            {experience.map((item) => (
+              <TimelineItem
+                key={`${item.period}-${item.company}`}
+                title={item.role}
+                period={item.period}
+                subtitle={item.company}
+              >
+                {item.details.length > 0 && (
+                  <ul className="mt-1 list-disc space-y-0.5 pl-5 marker:text-[#1f5fa8]">
+                    {item.details.map((detail) => (
+                      <li key={detail}>{detail}</li>
+                    ))}
+                  </ul>
+                )}
+              </TimelineItem>
+            ))}
+          </MainSection>
 
-        <MainSection
-          icon={<BriefcaseIcon className="size-11" />}
-          title="ประสบการณ์"
-        >
-          {data.experience.map((item) => (
-            <TimelineItem key={`${item.period}-${item.company}`} period={item.period}>
-              <p className="text-sm font-semibold">{item.role}</p>
-              <p className="pl-1 text-sm">{item.company}</p>
-              {item.details.length > 0 && (
-                <ul className="mt-1.5 space-y-0.5 pl-9 text-[15px]">
-                  {item.details.map((detail) => (
-                    <li key={detail} className="list-disc">
-                      {detail}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </TimelineItem>
-          ))}
-        </MainSection>
+          <MainSection title="การศึกษา">
+            {education.map((item) => (
+              <TimelineItem
+                key={`${item.period}-${item.school}`}
+                title={item.school}
+                period={item.period}
+                subtitle={item.program}
+              />
+            ))}
+          </MainSection>
+        </div>
       </main>
     </article>
   );
 }
 
-function SideSection({
-  icon,
-  title,
-  children,
-}: {
-  icon: ReactNode;
-  title: string;
-  children: ReactNode;
-}) {
+function SideSection({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section>
-      <h2 className="mb-4 flex items-center gap-4 text-2xl font-semibold">
-        {icon}
+    <section className="mb-7">
+      <h2 className="mb-2.5 border-b border-[#3c4d66] pb-1 text-base font-bold tracking-wide text-white">
         {title}
       </h2>
       {children}
@@ -179,49 +146,47 @@ function SideSection({
   );
 }
 
-function ContactRow({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+function ContactRow({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <li className="flex gap-3">
-      <span className="mt-1 shrink-0">{icon}</span>
-      <span className="min-w-0 leading-7">{children}</span>
-    </li>
+    <div>
+      <dt className="text-xs font-semibold text-white/70">{label}</dt>
+      <dd className="break-words">{children}</dd>
+    </div>
   );
 }
 
-function MainSection({
-  icon,
-  title,
-  children,
-}: {
-  icon: ReactNode;
-  title: string;
-  children: ReactNode;
-}) {
+function MainSection({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="mb-4">
-      <h2 className="mb-2 flex items-center gap-5 text-[34px] font-bold">
-        {icon}
+    <section className="mb-8">
+      <h2 className={`mb-3 border-b-2 border-[#d6dde6] pb-1 text-xl font-bold ${ACCENT}`}>
         {title}
       </h2>
-      <ol className="space-y-1.5 pl-2">{children}</ol>
+      <ol>{children}</ol>
     </section>
   );
 }
 
-/** One entry with the vertical line and the dots at each end. */
+/** One entry with a blue dot and a thin line joining it to the next entry. */
 function TimelineItem({
+  title,
   period,
+  subtitle,
   children,
 }: {
+  title: string;
   period: string;
-  children: ReactNode;
+  subtitle: string;
+  children?: ReactNode;
 }) {
   return (
-    <li className="relative pb-2.5 pl-9">
-      <span className="absolute top-3 bottom-0 left-[5px] w-[3px] bg-[#5c5c5c]" />
-      <span className="absolute top-2 left-[2px] size-[9px] rounded-full bg-[#5c5c5c]" />
-      <span className="absolute bottom-[-4px] left-[2px] size-[9px] rounded-full bg-[#5c5c5c]" />
-      <h3 className="text-[22px] font-bold">({period})</h3>
+    <li className="relative pb-4 pl-5 text-[15px] leading-relaxed last:pb-0 [&:last-child>.line]:hidden">
+      <span className="absolute top-2 left-0 size-2 rounded-full bg-[#1f5fa8]" />
+      <span className="line absolute top-5 bottom-0 left-[3.5px] w-px bg-[#d6dde6]" />
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+        <h3 className="text-base font-bold">{title}</h3>
+        <span className={`text-sm font-semibold whitespace-nowrap ${MUTED}`}>{period}</span>
+      </div>
+      <p className={`text-sm ${MUTED}`}>{subtitle}</p>
       {children}
     </li>
   );
