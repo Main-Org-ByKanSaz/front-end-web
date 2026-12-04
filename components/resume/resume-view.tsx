@@ -18,13 +18,13 @@ export function ResumeView({ data }: { data: Resume }) {
 
   return (
     <article
-      className={`relative min-h-dvh w-full bg-white ${INK} md:flex print:flex print:h-[297mm] print:min-h-0 print:w-[210mm] print:overflow-hidden`}
+      className={`relative min-h-dvh w-full bg-white ${INK} sm:flex print:flex print:h-[297mm] print:min-h-0 print:w-[210mm] print:overflow-hidden`}
     >
       {/* Left column: photo, about, contact, skills */}
       <aside
-        className={`${SIDE} ${SIDE_TEXT} px-7 pt-10 pb-8 md:w-[300px] md:shrink-0 lg:w-[320px] print:w-[70mm] print:shrink-0 print:px-[7mm] print:pt-[12mm]`}
+        className={`${SIDE} ${SIDE_TEXT} px-7 pt-10 pb-8 sm:w-[240px] sm:shrink-0 sm:px-5 md:w-[300px] md:px-7 lg:w-[320px] print:w-[70mm] print:shrink-0 print:px-[7mm] print:pt-[12mm]`}
       >
-        <div className="mx-auto mb-8 size-44 overflow-hidden rounded-full border-[3px] border-white">
+        <div className="mx-auto mb-8 size-44 sm:size-36 md:size-44 print:size-44 overflow-hidden rounded-full border-[3px] border-white">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={photo.src}
@@ -91,7 +91,7 @@ export function ResumeView({ data }: { data: Resume }) {
       </aside>
 
       {/* Right column: name, experience, education */}
-      <main className="flex-1 px-6 pt-10 pb-10 sm:px-10 lg:px-14 print:px-[10mm] print:pt-[12mm]">
+      <main className="min-w-0 flex-1 px-6 pt-10 pb-10 sm:px-7 md:px-10 lg:px-14 print:px-[10mm] print:pt-[12mm]">
         <div className="max-w-4xl">
           <header className="mb-8">
             <h1 className="text-4xl leading-tight font-bold sm:text-5xl print:text-[32pt]">
