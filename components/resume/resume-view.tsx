@@ -17,120 +17,124 @@ export function ResumeView({ data }: { data: Resume }) {
   const education = [...data.education].reverse();
 
   return (
+    // Centred on wide screens; the navy and white halves of the background
+    // carry the two columns out to the edges of the window.
     <article
-      className={`relative min-h-dvh w-full bg-white ${INK} sm:flex print:flex print:h-[297mm] print:min-h-0 print:w-[210mm] print:overflow-hidden`}
+      className={`relative min-h-dvh w-full bg-white ${INK} sm:bg-[linear-gradient(to_right,#1d2b3e_50%,#ffffff_50%)] print:h-[297mm] print:min-h-0 print:w-[210mm] print:overflow-hidden print:bg-none`}
     >
-      {/* Left column: photo, about, contact, skills */}
-      <aside
-        className={`${SIDE} ${SIDE_TEXT} px-7 pt-10 pb-8 sm:w-[240px] sm:shrink-0 sm:px-5 md:w-[300px] md:px-7 lg:w-[320px] print:w-[70mm] print:shrink-0 print:px-[7mm] print:pt-[12mm]`}
-      >
-        <div className="mx-auto mb-8 size-44 sm:size-36 md:size-44 print:size-44 overflow-hidden rounded-full border-[3px] border-white">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={photo.src}
-            alt={`${data.firstName} ${data.lastName}`}
-            className="size-full object-cover"
-            style={{
-              transform: `scale(${photo.zoom ?? 1})`,
-              transformOrigin: photo.focus ?? "50% 50%",
-              objectPosition: photo.focus ?? "50% 50%",
-            }}
-          />
-        </div>
-
-        <SideSection title="เกี่ยวกับฉัน">
-          <div className="space-y-1 text-sm leading-relaxed">
-            {data.about.map((paragraph) => (
-              <p key={paragraph}>{paragraph}</p>
-            ))}
+      <div className="mx-auto w-full max-w-6xl sm:flex sm:min-h-dvh print:flex print:h-full print:min-h-0 print:max-w-none">
+        {/* Left column: photo, about, contact, skills */}
+        <aside
+          className={`${SIDE} ${SIDE_TEXT} px-7 pt-10 pb-8 sm:w-[240px] sm:shrink-0 sm:px-5 md:w-[300px] md:px-7 lg:w-[320px] print:w-[70mm] print:shrink-0 print:px-[7mm] print:pt-[12mm]`}
+        >
+          <div className="mx-auto mb-8 size-44 sm:size-36 md:size-44 print:size-44 overflow-hidden rounded-full border-[3px] border-white">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={photo.src}
+              alt={`${data.firstName} ${data.lastName}`}
+              className="size-full object-cover"
+              style={{
+                transform: `scale(${photo.zoom ?? 1})`,
+                transformOrigin: photo.focus ?? "50% 50%",
+                objectPosition: photo.focus ?? "50% 50%",
+              }}
+            />
           </div>
-        </SideSection>
 
-        <SideSection title="ติดต่อ">
-          <dl className="space-y-1.5 text-sm">
-            <ContactRow label="โทร">
-              <a href={`tel:${data.contact.phone.replace(/-/g, "")}`}>{data.contact.phone}</a>
-            </ContactRow>
-            <ContactRow label="อีเมล">
-              <a href={`mailto:${data.contact.email}`} className="break-all">
-                {data.contact.email}
-              </a>
-            </ContactRow>
-            <ContactRow label="GitHub">
-              <a
-                href={`https://${data.contact.github.replace(/^https?:\/\//, "")}`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {/* A long link breaks after a slash, not in the middle of a word. */}
-                {data.contact.github.split("/").map((part, index) => (
-                  <Fragment key={index}>
-                    {index > 0 && (
-                      <>
-                        /<wbr />
-                      </>
-                    )}
-                    <span className="whitespace-nowrap">{part}</span>
-                  </Fragment>
-                ))}
-              </a>
-            </ContactRow>
-            <ContactRow label="ที่อยู่">{data.contact.address.join(" ")}</ContactRow>
-          </dl>
-        </SideSection>
+          <SideSection title="เกี่ยวกับฉัน">
+            <div className="space-y-1 text-sm leading-relaxed">
+              {data.about.map((paragraph) => (
+                <p key={paragraph}>{paragraph}</p>
+              ))}
+            </div>
+          </SideSection>
 
-        <SideSection title="ทักษะ (Skills)">
-          <ul className="flex flex-wrap gap-1.5 text-[13px]">
-            {data.skills.map((skill) => (
-              <li key={skill} className="rounded bg-[#2c3e57] px-2 py-0.5">
-                {skill}
-              </li>
-            ))}
-          </ul>
-        </SideSection>
-      </aside>
+          <SideSection title="ติดต่อ">
+            <dl className="space-y-1.5 text-sm">
+              <ContactRow label="โทร">
+                <a href={`tel:${data.contact.phone.replace(/-/g, "")}`}>{data.contact.phone}</a>
+              </ContactRow>
+              <ContactRow label="อีเมล">
+                <a href={`mailto:${data.contact.email}`} className="break-all">
+                  {data.contact.email}
+                </a>
+              </ContactRow>
+              <ContactRow label="GitHub">
+                <a
+                  href={`https://${data.contact.github.replace(/^https?:\/\//, "")}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {/* A long link breaks after a slash, not in the middle of a word. */}
+                  {data.contact.github.split("/").map((part, index) => (
+                    <Fragment key={index}>
+                      {index > 0 && (
+                        <>
+                          /<wbr />
+                        </>
+                      )}
+                      <span className="whitespace-nowrap">{part}</span>
+                    </Fragment>
+                  ))}
+                </a>
+              </ContactRow>
+              <ContactRow label="ที่อยู่">{data.contact.address.join(" ")}</ContactRow>
+            </dl>
+          </SideSection>
 
-      {/* Right column: name, experience, education */}
-      <main className="min-w-0 flex-1 px-6 pt-10 pb-10 sm:px-7 md:px-10 lg:px-14 print:px-[10mm] print:pt-[12mm]">
-        <div className="max-w-4xl">
-          <header className="mb-8">
-            <h1 className="text-4xl leading-tight font-bold sm:text-5xl print:text-[32pt]">
-              {data.firstName} {data.lastName}
-            </h1>
-            <p className={`mt-1 text-lg font-semibold sm:text-xl ${ACCENT}`}>{data.title}</p>
-          </header>
+          <SideSection title="ทักษะ (Skills)">
+            <ul className="flex flex-wrap gap-1.5 text-[13px]">
+              {data.skills.map((skill) => (
+                <li key={skill} className="rounded bg-[#2c3e57] px-2 py-0.5">
+                  {skill}
+                </li>
+              ))}
+            </ul>
+          </SideSection>
+        </aside>
 
-          <MainSection title="ประสบการณ์การทำงาน">
-            {experience.map((item) => (
-              <TimelineItem
-                key={`${item.period}-${item.company}`}
-                title={item.role}
-                period={item.period}
-                subtitle={item.company}
-              >
-                {item.details.length > 0 && (
-                  <ul className="mt-1 list-disc space-y-0.5 pl-5 marker:text-[#1f5fa8]">
-                    {item.details.map((detail) => (
-                      <li key={detail}>{detail}</li>
-                    ))}
-                  </ul>
-                )}
-              </TimelineItem>
-            ))}
-          </MainSection>
+        {/* Right column: name, experience, education */}
+        <main className="min-w-0 flex-1 bg-white px-6 pt-10 pb-10 sm:px-7 md:px-10 lg:px-14 print:px-[10mm] print:pt-[12mm]">
+          <div className="max-w-4xl">
+            <header className="mb-8">
+              <h1 className="text-4xl leading-tight font-bold sm:text-5xl print:text-[32pt]">
+                {data.firstName} {data.lastName}
+              </h1>
+              <p className={`mt-1 text-lg font-semibold sm:text-xl ${ACCENT}`}>{data.title}</p>
+            </header>
 
-          <MainSection title="การศึกษา">
-            {education.map((item) => (
-              <TimelineItem
-                key={`${item.period}-${item.school}`}
-                title={item.school}
-                period={item.period}
-                subtitle={item.program}
-              />
-            ))}
-          </MainSection>
-        </div>
-      </main>
+            <MainSection title="ประสบการณ์การทำงาน">
+              {experience.map((item) => (
+                <TimelineItem
+                  key={`${item.period}-${item.company}`}
+                  title={item.role}
+                  period={item.period}
+                  subtitle={item.company}
+                >
+                  {item.details.length > 0 && (
+                    <ul className="mt-1 list-disc space-y-0.5 pl-5 marker:text-[#1f5fa8]">
+                      {item.details.map((detail) => (
+                        <li key={detail}>{detail}</li>
+                      ))}
+                    </ul>
+                  )}
+                </TimelineItem>
+              ))}
+            </MainSection>
+
+            <MainSection title="การศึกษา">
+              {education.map((item) => (
+                <TimelineItem
+                  key={`${item.period}-${item.school}`}
+                  title={item.school}
+                  period={item.period}
+                  subtitle={item.program}
+                />
+              ))}
+            </MainSection>
+          </div>
+        </main>
+      </div>
     </article>
   );
 }
