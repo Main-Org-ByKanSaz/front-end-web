@@ -20,7 +20,7 @@ export function ResumeView({ data }: { data: Resume }) {
     // Centred on wide screens; the navy and white halves of the background
     // carry the two columns out to the edges of the window.
     <article
-      className={`relative min-h-dvh w-full bg-white ${INK} sm:bg-[linear-gradient(to_right,#1d2b3e_50%,#ffffff_50%)] print:h-[297mm] print:min-h-0 print:w-[210mm] print:overflow-hidden print:bg-none`}
+      className={`relative min-h-dvh w-full bg-white ${INK} sm:bg-[linear-gradient(to_right,#1d2b3e_50%,#ffffff_50%)] print:h-[330mm] print:min-h-0 print:w-[233.33mm] print:overflow-hidden print:[zoom:0.9] print:bg-none`}
     >
       <div className="mx-auto w-full max-w-6xl sm:flex sm:min-h-dvh print:flex print:h-full print:min-h-0 print:max-w-none">
         {/* Left column: photo, about, contact, skills */}
@@ -78,7 +78,8 @@ export function ResumeView({ data }: { data: Resume }) {
                   ))}
                 </a>
               </ContactRow>
-              <ContactRow label="ที่อยู่">{data.contact.address.join(" ")}</ContactRow>
+              {data.contact.line && <ContactRow label="Line ID">{data.contact.line}</ContactRow>}
+              <ContactRow label="พื้นที่ทำงานที่สนใจ">{data.contact.location}</ContactRow>
             </dl>
           </SideSection>
 

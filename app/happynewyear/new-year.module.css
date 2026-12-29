@@ -1,0 +1,285 @@
+/* ความแรงของแสงพลุบนตัวหนังสือ 1 = เพิ่งแตก, 0 = ดับแล้ว */
+@property --power {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+.stage {
+  /* สีของพลุลูกล่าสุด fireworks.ts เป็นคนเปลี่ยน */
+  --lit: rgb(255 120 176);
+
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 100dvh;
+  overflow: hidden;
+  color: #fff3ee;
+  background: linear-gradient(
+    #1c0624 0%,
+    #430f3f 36%,
+    #8a1f57 64%,
+    #f2706f 84%,
+    #3d0e38 84.2%,
+    #1a0520 100%
+  );
+}
+
+.stage[data-started="true"] {
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.greeting,
+.gate {
+  position: relative;
+  grid-area: 1 / 1;
+  text-align: center;
+}
+
+/* คำอวยพร: ซ่อนไว้จนกว่าจะกดปุ่ม */
+.greeting {
+  visibility: hidden;
+  margin-bottom: 14dvh;
+  outline: none;
+  pointer-events: none;
+  isolation: isolate;
+}
+
+.stage[data-started="true"] .greeting {
+  visibility: visible;
+}
+
+/* เงามืดนุ่ม ๆ หลังข้อความ พลุที่ผ่านด้านหลังจะหรี่ลง ตัวหนังสือจึงอ่านชัดเสมอ */
+.greeting::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -30% -22%;
+  opacity: 0;
+  background: radial-gradient(
+    closest-side,
+    rgb(26 4 32 / 0.8),
+    rgb(26 4 32 / 0.62) 50%,
+    transparent
+  );
+}
+
+.stage[data-started="true"] .greeting::before {
+  animation: appear 1.2s ease-out 1.7s forwards;
+}
+
+.words {
+  display: flex;
+  justify-content: center;
+  gap: 0.28em;
+  font-size: clamp(2rem, min(8.6vw, 8.4dvh), 5.5rem);
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.words > span {
+  --glow: 0.9em;
+  --edge: 0.14em;
+  opacity: 0;
+}
+
+.year {
+  display: block;
+  width: fit-content;
+  margin-inline: auto;
+  font-size: clamp(7rem, min(38vw, 35dvh), 26rem);
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: normal;
+  --glow: 0.3em;
+  --edge: 0.07em;
+  opacity: 0;
+}
+
+/* ขอบเข้มและแสงเรืองอยู่คนละชั้นกับเนื้อตัวอักษร เพราะเงาจะทับสีไล่เฉดถ้าอยู่ชั้นเดียวกัน */
+.lit {
+  position: relative;
+  display: block;
+}
+
+.lit::before {
+  content: attr(data-text);
+  position: absolute;
+  inset: 0;
+  color: #2b0428;
+  -webkit-text-stroke: var(--edge) #2b0428;
+  text-shadow:
+    0 calc(var(--edge) * 0.7) 0 #2b0428,
+    0 0 var(--glow) color-mix(in srgb, var(--lit) 85%, transparent);
+  transition: text-shadow 700ms ease-out;
+}
+
+/* สามชั้นจากบนลงล่าง: ประกายที่วิ่งผ่าน, แสงจากพลุ, สีชมพูพื้น */
+.fill {
+  position: relative;
+  display: block;
+  color: transparent;
+  background-image:
+    linear-gradient(
+      105deg,
+      transparent 43%,
+      rgb(255 200 105 / 0.95) 50%,
+      transparent 57%
+    ),
+    radial-gradient(
+      circle max(26rem, 45vmax) at var(--light-x, 50%) var(--light-y, 0),
+      color-mix(in srgb, var(--lit) calc(var(--power) * 60%), transparent),
+      transparent
+    ),
+    linear-gradient(#ffffff 30%, #fff1f5 58%, #ffc6d8 86%);
+  background-size:
+    300% 100%,
+    100% 100%,
+    100% 100%;
+  background-position:
+    100% 0,
+    0 0,
+    0 0;
+  background-repeat: no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+.stage[data-started="true"] .fill {
+  animation: sweep 5.5s ease-in-out 3.8s infinite;
+}
+
+/* พลุลูกแรกใช้เวลา 0.9 วิ แล้วสะเก็ดเรียงเป็นตัวเลขอีกราว 1 วิ */
+.stage[data-started="true"] .year {
+  animation: appear 900ms ease-out 1.85s forwards;
+}
+
+.stage[data-started="true"] .words > span {
+  animation: rise 800ms cubic-bezier(0.2, 0.8, 0.2, 1)
+    calc(2.35s + var(--i) * 160ms) forwards;
+}
+
+/* ประตูทางเข้า มีปุ่มเดียว */
+.gate {
+  display: grid;
+  justify-items: center;
+  gap: 1.75rem;
+  padding-inline: 1.25rem;
+  margin-bottom: 10dvh;
+  transition:
+    opacity 260ms ease-out,
+    visibility 0s linear 260ms;
+}
+
+.stage[data-started="true"] .gate {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.gate p {
+  font-size: clamp(1.5rem, 4.6vw, 2.75rem);
+  font-weight: 600;
+  line-height: 1.4;
+  text-wrap: balance;
+}
+
+.gate button {
+  min-height: 3.5rem;
+  padding: 0.75rem 2rem;
+  border-radius: 999px;
+  color: #ffffff;
+  font-size: 1.125rem;
+  font-weight: 600;
+  background: #e0144a;
+  box-shadow: 0 0 3rem rgb(255 82 110 / 0.45);
+  cursor: pointer;
+  transition:
+    background-color 160ms ease-out,
+    box-shadow 160ms ease-out,
+    transform 160ms ease-out;
+}
+
+.gate button:hover {
+  background: #c90f40;
+  box-shadow: 0 0 4rem rgb(255 82 110 / 0.7);
+}
+
+.gate button:active {
+  transform: scale(0.97);
+}
+
+.gate button:focus-visible {
+  outline: 3px solid #fff3ee;
+  outline-offset: 4px;
+}
+
+@keyframes sweep {
+  0% {
+    background-position:
+      100% 0,
+      0 0,
+      0 0;
+  }
+  32%,
+  100% {
+    background-position:
+      0 0,
+      0 0,
+      0 0;
+  }
+}
+
+@keyframes appear {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.4em);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* จอมือถือแนวนอนเตี้ยมาก ตัวเลขต้องเล็กลงตามความสูง */
+@media (max-height: 520px) {
+  .words {
+    font-size: 1.75rem;
+  }
+
+  .year {
+    font-size: 40dvh;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage[data-started="true"] .greeting::before,
+  .stage[data-started="true"] .year,
+  .stage[data-started="true"] .words > span {
+    animation: none;
+    opacity: 1;
+  }
+
+  .stage[data-started="true"] .fill {
+    animation: none;
+  }
+
+  .stage[data-started="true"] {
+    cursor: default;
+  }
+}

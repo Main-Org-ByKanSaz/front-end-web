@@ -7,6 +7,9 @@ const API_URL = (
 ).replace("[::1]", "localhost");
 
 const nextConfig: NextConfig = {
+  // Hides the round "N" badge that next dev shows in the corner.
+  devIndicators: false,
+
   // Forwards /api/auth/login to web-api's /auth/login, so the browser only
   // talks to this app and web-api needs no CORS setup.
   async rewrites() {

@@ -1,0 +1,948 @@
+// พลุทั้งหมดเป็นอีโมจิที่วาดด้วย Canvas ล้วน ๆ ไม่ใช้ไลบรารีหรือรูปภาพ
+// ท้องฟ้าอยู่ใน CSS ส่วนไฟล์นี้วาดพลุ ตึกริมน้ำ และเงาสะท้อนในแม่น้ำ
+
+import { type BurstKind, type Point, random, SHAPES, TAU } from "./shapes";
+import {
+  dotSprite,
+  emojiSprite,
+  glowSprite,
+  lensBlur,
+  type Rgb,
+  rgba,
+  type Sprite,
+} from "./sprites";
+
+export type { Point };
+
+/** ระยะจากกล้อง: far = หลังโฟกัส, focus = ชัด, near = จ่อหน้าเลนส์ */
+type Depth = "far" | "focus" | "near";
+
+const DEPTHS: Record<Depth, { scale: number; blur: number; alpha: number }> = {
+  far: { scale: 0.55, blur: 0.09, alpha: 0.8 },
+  focus: { scale: 1, blur: 0, alpha: 1 },
+  near: { scale: 2, blur: 0.17, alpha: 0.62 },
+};
+
+/** จรวดที่กำลังพุ่งขึ้นไป */
+interface Shell {
+  from: Point;
+  to: Point;
+  color: Rgb;
+  /** ติดลบ = ยังรอยิงอยู่ */
+  age: number;
+  duration: number;
+  onBurst: () => void;
+}
+
+/** อีโมจิหนึ่งตัวที่กระจายออกมาหลังพลุแตก */
+interface Spark {
+  emoji: string;
+  depth: Depth;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  drag: number;
+  gravity: number;
+  /** ติดลบ = ยังรอพุ่งออกมา */
+  age: number;
+  life: number;
+  size: number;
+  angle: number;
+  spin: number;
+  /** สีของหางแสง */
+  color: Rgb;
+  /** มีค่า = แตกซ้ำเป็นอีโมจิตัวนี้กลางอากาศ */
+  splitInto?: string;
+}
+
+/** อีโมจิดวงใหญ่เบลอ ๆ ที่ลอยผ่านหน้ากล้องช้า ๆ */
+interface Petal {
+  emoji: string;
+  x: number;
+  y: number;
+  size: number;
+  fall: number;
+  sway: number;
+  angle: number;
+}
+
+/** จุดไฟที่บินไปเรียงเป็นตัวเลขปี */
+interface Glyph {
+  from: Point;
+  to: Point;
+  delay: number;
+  age: number;
+  color: Rgb;
+}
+
+interface Glow extends Point {
+  color: Rgb;
+  age: number;
+  radius: number;
+}
+
+export interface FireworksOptions {
+  canvas: HTMLCanvasElement;
+  reducedMotion: boolean;
+  /** เรียกทุกครั้งที่พลุแตก ใช้ส่องแสงลงบนตัวหนังสือจากจุดที่แตก */
+  onLight: (color: string, at: Point) => void;
+}
+
+// ธีม poppy love: แดงป๊อปปี้ ชมพู พีช และม่วงอ่อน
+const PINK: Rgb = [255, 120, 176];
+const PEACH: Rgb = [255, 190, 140];
+const WHITE: Rgb = [255, 243, 238];
+const RED: Rgb = [255, 82, 78];
+const BLUSH: Rgb = [255, 176, 208];
+const LILAC: Rgb = [205, 160, 255];
+
+/** ชุดอีโมจิของพลุแต่ละลูก กับสีแสงที่เข้ากัน */
+interface Style {
+  outer: string;
+  inner: string;
+  color: Rgb;
+}
+const FIRST: Style = { outer: "💖", inner: "✨", color: PINK };
+
+// เปลี่ยนหรือเพิ่มอีโมจิของพลุแต่ละแบบได้ที่นี่ แต่ละครั้งจะสุ่มมาหนึ่งชุด
+const STYLES: Record<BurstKind | "fountain", readonly Style[]> = {
+  heart: [
+    FIRST,
+    { outer: "❤️", inner: "💖", color: RED },
+    { outer: "🌸", inner: "💗", color: BLUSH },
+    { outer: "💗", inner: "⭐", color: PINK },
+    { outer: "🌹", inner: "❤️", color: RED },
+  ],
+  peony: [
+    { outer: "🌺", inner: "✨", color: RED },
+    { outer: "🦋", inner: "💜", color: LILAC },
+    { outer: "💕", inner: "✨", color: PINK },
+  ],
+  ring: [
+    { outer: "🌺", inner: "✨", color: RED },
+    { outer: "💞", inner: "✨", color: PINK },
+  ],
+  willow: [{ outer: "✨", inner: "⭐", color: PEACH }],
+  star: [
+    { outer: "⭐", inner: "💖", color: PEACH },
+    { outer: "🌟", inner: "✨", color: PEACH },
+  ],
+  flower: [
+    { outer: "🌸", inner: "⭐", color: BLUSH },
+    { outer: "🌷", inner: "🌼", color: PINK },
+  ],
+  spiral: [
+    { outer: "💫", inner: "💗", color: PEACH },
+    { outer: "💜", inner: "✨", color: LILAC },
+  ],
+  saturn: [
+    { outer: "✨", inner: "💜", color: LILAC },
+    { outer: "⭐", inner: "💗", color: PINK },
+  ],
+  split: [
+    { outer: "💌", inner: "❤️", color: RED },
+    { outer: "💐", inner: "🌸", color: BLUSH },
+    { outer: "🎁", inner: "✨", color: PEACH },
+  ],
+  fountain: [
+    { outer: "🎉", inner: "✨", color: PEACH },
+    { outer: "💖", inner: "✨", color: PINK },
+  ],
+};
+
+/** ใส่ซ้ำ = เจอบ่อยขึ้น หัวใจเป็นพระเอกของธีมนี้ */
+const MIX: readonly BurstKind[] = [
+  "heart",
+  "heart",
+  "heart",
+  "peony",
+  "ring",
+  "willow",
+  "star",
+  "flower",
+  "spiral",
+  "saturn",
+  "split",
+];
+
+/** ชุดใหญ่ยิงทุกกี่วินาที */
+const FINALE_EVERY = 4;
+/** แบบพลุของชุดใหญ่ วนตามลำดับ จึงไม่ซ้ำกันสองครั้งติด */
+const FINALE_KINDS: readonly BurstKind[] = [
+  "heart",
+  "star",
+  "flower",
+  "heart",
+  "saturn",
+];
+
+/** เวลาก่อนแตกซ้ำของพลุแบบ split (วินาที) */
+const SPLIT_AFTER = 0.75;
+
+const PETALS = ["🌸", "💗", "🌺", "💖"];
+/** จำนวนพิกเซลสูงสุดของภาพ จอ 4K/5K จึงไม่หนักเกินไป */
+const MAX_PIXELS = 4_500_000;
+const MAX_SPARKS = 900;
+
+const GLYPH_FLIGHT = 0.95;
+const GLYPH_HOLD = 0.9;
+const GLYPH_FADE = 1.1;
+
+const pick = <T>(list: readonly T[]) =>
+  list[Math.floor(Math.random() * list.length)];
+const clamp = (value: number, min: number, max: number) =>
+  Math.min(max, Math.max(min, value));
+const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
+
+export class Fireworks {
+  private readonly canvas: HTMLCanvasElement;
+  private readonly ctx: CanvasRenderingContext2D;
+  private readonly reducedMotion: boolean;
+  private readonly onLight: (color: string, at: Point) => void;
+
+  private width = 0;
+  private height = 0;
+  private dpr = 1;
+  /** เส้นขอบน้ำ */
+  private horizon = 0;
+  private skyline: HTMLCanvasElement | null = null;
+  /** ภาพย่อของฉากเหนือน้ำ ใช้ทำเงาสะท้อน */
+  private readonly mirror = document.createElement("canvas");
+  private readonly sprites = new Map<string, Sprite>();
+  private readonly dots = new Map<Rgb, HTMLCanvasElement>();
+  private readonly flares = new Map<Rgb, HTMLCanvasElement>();
+
+  private shells: Shell[] = [];
+  private sparks: Spark[] = [];
+  private glyphs: Glyph[] = [];
+  private glows: Glow[] = [];
+  private petals: Petal[] = [];
+
+  private frame = 0;
+  private lastTime = 0;
+  private clock = 0;
+  private nextLaunch = Infinity;
+  private nextFinale = Infinity;
+  private finales = 0;
+  private bag: BurstKind[] = [];
+
+  /** ลดความละเอียดเองเมื่อเครื่องวาดไม่ทัน (1 = เต็ม) */
+  private quality = 1;
+  private slowFrames = 0;
+
+  constructor({ canvas, reducedMotion, onLight }: FireworksOptions) {
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas 2D is not supported");
+    this.canvas = canvas;
+    this.ctx = ctx;
+    this.reducedMotion = reducedMotion;
+    this.onLight = onLight;
+
+    this.resize();
+    window.addEventListener("resize", this.resize);
+    if (!reducedMotion) this.frame = requestAnimationFrame(this.tick);
+  }
+
+  destroy() {
+    cancelAnimationFrame(this.frame);
+    window.removeEventListener("resize", this.resize);
+  }
+
+  /** ยิงลูกแรกจากริมน้ำ ให้แตกเป็นตัวเลขใน year แล้วเริ่มการแสดง */
+  begin(year: HTMLElement) {
+    if (this.reducedMotion) {
+      this.drawStill();
+      return;
+    }
+
+    const box = year.getBoundingClientRect();
+    const centre = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    this.shells.push({
+      from: { x: centre.x, y: this.horizon },
+      to: centre,
+      color: PINK,
+      age: 0,
+      duration: 0.9,
+      onBurst: () => {
+        this.light(centre, PINK, this.unit * 0.7);
+        this.glyphs = this.traceText(year).map((to) => ({
+          from: centre,
+          to,
+          delay: Math.random() * 0.25,
+          age: 0,
+          color: Math.random() < 0.7 ? PINK : WHITE,
+        }));
+        this.burst(centre, FIRST, this.unit * 0.42, "heart");
+      },
+    });
+    this.nextLaunch = this.clock + 2.6;
+    this.nextFinale = this.clock + FINALE_EVERY;
+    this.petals = Array.from({ length: this.width < 640 ? 5 : 9 }, () =>
+      this.newPetal(random(-0.6, 0) * this.height),
+    );
+  }
+
+  /** ยิงพลุไปแตกตรงจุดที่กำหนด */
+  launchAt(
+    target: Point,
+    kind = this.nextKind(),
+    { delay = 0, depth = "focus" }: { delay?: number; depth?: Depth } = {},
+  ) {
+    if (this.reducedMotion) return;
+    const to = {
+      x: target.x,
+      y: clamp(target.y, this.height * 0.06, this.horizon * 0.82),
+    };
+    const style = pick(STYLES[kind]);
+    const from = {
+      x: clamp(to.x + random(-0.08, 0.08) * this.width, 0, this.width),
+      y: this.horizon,
+    };
+    const climb = (from.y - to.y) / this.height;
+
+    this.shells.push({
+      from,
+      to,
+      color: style.color,
+      age: -delay,
+      duration: 0.75 + climb * 0.7,
+      onBurst: () => {
+        const radius =
+          this.unit * random(0.22, 0.32) * DEPTHS[depth].scale;
+        this.light(to, style.color, radius * 2.4);
+        this.burst(to, style, radius, kind, depth);
+      },
+    });
+  }
+
+  /** หยิบแบบพลุจากถุงที่สับแล้วจนหมด ค่อยสับใหม่ จึงได้เห็นครบทุกแบบ */
+  private nextKind(): BurstKind {
+    if (!this.bag.length) {
+      this.bag = [...MIX];
+      for (let i = this.bag.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [this.bag[i], this.bag[j]] = [this.bag[j], this.bag[i]];
+      }
+    }
+    return this.bag.pop()!;
+  }
+
+  /** ชุดใหญ่: น้ำพุสองฝั่ง แล้วไล่ยิงเป็นรูปโค้งข้ามท้องฟ้า */
+  private finale() {
+    const kind = FINALE_KINDS[this.finales % FINALE_KINDS.length];
+    // สลับทิศ: ซ้ายไปขวา, ขวาไปซ้าย, จากกลางออกสองข้าง
+    const direction = this.finales % 3;
+    this.finales++;
+    this.fountain(this.width * 0.1);
+    this.fountain(this.width * 0.9);
+    // จอแคบยิงน้อยลง จะได้ไม่ซ้อนกันจนดูไม่ออก
+    const count = this.width < 640 ? 3 : 5;
+    for (let i = 0; i < count; i++) {
+      const across = i / (count - 1);
+      const turn = [i, count - 1 - i, Math.abs(i - (count - 1) / 2)][direction];
+      this.launchAt(
+        {
+          x: (0.14 + across * 0.72) * this.width,
+          y: (0.3 - Math.sin(across * Math.PI) * 0.18) * this.height,
+        },
+        kind,
+        { delay: 0.3 + turn * 0.22 },
+      );
+    }
+  }
+
+  /** สุ่มว่าลูกนี้อยู่ไกล อยู่ในโฟกัส หรืออยู่ใกล้กล้อง */
+  private launchRandom() {
+    const roll = Math.random();
+    const x = random(0.1, 0.9) * this.width;
+    if (roll < 0.32) {
+      // ไกล = เล็ก เบลอ และอยู่ใกล้เส้นขอบฟ้า
+      const y = random(0.34, 0.6) * this.height;
+      this.launchAt({ x, y }, this.nextKind(), { depth: "far" });
+    } else if (roll < 0.42) {
+      // ใกล้กล้องเบลอมากจนดูรูปทรงไม่ออก ใช้แค่แบบฟุ้ง ๆ
+      const y = random(0.15, 0.45) * this.height;
+      this.launchAt({ x, y }, pick(["peony", "willow"]), { depth: "near" });
+    } else {
+      this.launchAt({ x, y: random(0.1, 0.5) * this.height });
+    }
+  }
+
+  private newPetal(y: number): Petal {
+    return {
+      emoji: pick(PETALS),
+      x: Math.random() * this.width,
+      y,
+      size: this.unit * random(0.05, 0.11),
+      fall: this.unit * random(0.05, 0.1),
+      sway: random(0, TAU),
+      angle: random(0, TAU),
+    };
+  }
+
+  /** อีโมจิพุ่งขึ้นจากริมน้ำต่อเนื่องราวหนึ่งวินาที แล้วร่วงกลับลงมา */
+  private fountain(x: number) {
+    const style = pick(STYLES.fountain);
+    for (let i = 0; i < 30; i++) {
+      this.sparks.push({
+        ...this.look(style, i % 3 === 0),
+        x,
+        y: this.horizon - 2,
+        vx: random(-0.2, 0.2) * this.unit,
+        vy: -random(0.85, 1.2) * this.unit,
+        drag: 0.5,
+        gravity: this.unit * 0.8,
+        age: -i * 0.04,
+        life: random(2.2, 2.8),
+      });
+    }
+  }
+
+  /** หน่วยวัดที่ปรับตามขนาดจอ */
+  private get unit() {
+    return clamp(Math.min(this.width * 1.25, this.height), 340, 1000);
+  }
+
+  private readonly resize = () => {
+    this.width = window.innerWidth;
+    this.height = window.innerHeight;
+    this.dpr =
+      Math.min(
+        window.devicePixelRatio || 1,
+        2,
+        Math.sqrt(MAX_PIXELS / (this.width * this.height)),
+      ) * this.quality;
+    this.canvas.width = Math.round(this.width * this.dpr);
+    this.canvas.height = Math.round(this.height * this.dpr);
+    // เปลี่ยนขนาด canvas แล้วค่าพวกนี้จะถูกล้าง
+    this.ctx.lineCap = "round";
+    this.horizon = Math.round(this.height * 0.84);
+    this.skyline = this.drawSkyline();
+    this.sprites.clear();
+    this.mirror.width = Math.max(1, Math.round(this.width / 2));
+    this.mirror.height = Math.max(1, this.height - this.horizon);
+    // ตำแหน่งตัวเลขเดิมใช้ไม่ได้แล้วเมื่อขนาดจอเปลี่ยน
+    this.glyphs = [];
+    this.render();
+  };
+
+  private readonly tick = (now: number) => {
+    const elapsed = now - (this.lastTime || now);
+    const dt = Math.min(elapsed / 1000, 1 / 30);
+    this.lastTime = now;
+    this.watchSpeed(elapsed);
+    this.step(dt);
+    this.render();
+    this.frame = requestAnimationFrame(this.tick);
+  };
+
+  /** ถ้าช้ากว่า 45 fps ต่อเนื่อง ให้ลดความละเอียดลงทีละขั้น ภาพจะยังลื่น */
+  private watchSpeed(elapsed: number) {
+    // ช่วงที่ค้างนานคือสลับแท็บกลับมา ไม่ใช่เครื่องช้า
+    if (elapsed > 250) return;
+    this.slowFrames = Math.max(0, this.slowFrames + (elapsed > 22 ? 1 : -2));
+    if (this.slowFrames < 45 || this.quality <= 0.5) return;
+    this.slowFrames = 0;
+    this.quality -= 0.25;
+    this.resize();
+  }
+
+  private step(dt: number) {
+    this.clock += dt;
+
+    if (this.clock >= this.nextFinale) {
+      this.finale();
+      this.nextFinale = this.clock + FINALE_EVERY;
+      // เว้นจังหวะให้ชุดใหญ่ได้เด่น แล้วค่อยมีลูกเดี่ยวคั่นก่อนชุดถัดไป
+      this.nextLaunch = this.clock + FINALE_EVERY * 0.55;
+    }
+
+    if (this.clock >= this.nextLaunch) {
+      // บางครั้งยิงพร้อมกันเป็นชุด
+      const count = Math.random() < 0.18 ? 3 : 1;
+      for (let i = 0; i < count; i++) {
+        this.launchRandom();
+      }
+      this.nextLaunch = this.clock + random(0.55, 1.15) * (count > 1 ? 1.8 : 1);
+    }
+
+    const flying: Shell[] = [];
+    for (const shell of this.shells) {
+      shell.age += dt;
+      if (shell.age >= shell.duration) shell.onBurst();
+      else flying.push(shell);
+    }
+    this.shells = flying;
+
+    const born: Spark[] = [];
+    const alive = this.sparks.filter((spark) => {
+      spark.age += dt;
+      if (spark.age < 0) return true;
+      if (spark.splitInto && spark.age >= SPLIT_AFTER) {
+        born.push(...this.splitSpark(spark, spark.splitInto));
+        return false;
+      }
+      const slow = Math.exp(-spark.drag * dt);
+      spark.vx *= slow;
+      spark.vy = spark.vy * slow + spark.gravity * dt;
+      spark.x += spark.vx * dt;
+      spark.y += spark.vy * dt;
+      spark.angle += spark.spin * dt;
+      // พลุที่อยู่ใกล้กล้องอยู่หน้าแม่น้ำ จึงร่วงเลยเส้นขอบน้ำได้
+      const floor = spark.depth === "near" ? this.height * 1.1 : this.horizon;
+      return spark.age < spark.life && spark.y < floor;
+    });
+    this.sparks = alive.concat(born);
+
+    this.petals = this.petals.map((petal) => {
+      petal.y += petal.fall * dt;
+      petal.sway += dt * 0.6;
+      petal.x += Math.sin(petal.sway) * petal.fall * 0.6 * dt;
+      petal.angle += Math.cos(petal.sway) * 0.35 * dt;
+      return petal.y > this.height + petal.size ? this.newPetal(-petal.size) : petal;
+    });
+
+    this.glyphs = this.glyphs.filter((glyph) => {
+      glyph.age += dt;
+      return (
+        glyph.age < glyph.delay + GLYPH_FLIGHT + GLYPH_HOLD + GLYPH_FADE
+      );
+    });
+
+    this.glows = this.glows.filter((glow) => {
+      glow.age += dt;
+      return glow.age < 1.1;
+    });
+  }
+
+  private burst(
+    at: Point,
+    style: Style,
+    radius: number,
+    kind: BurstKind,
+    depth: Depth = "focus",
+  ) {
+    const drag = kind === "willow" ? 1.3 : 2.1;
+    const speed = radius * drag;
+
+    for (const { x, y, inner } of SHAPES[kind]()) {
+      if (this.sparks.length >= MAX_SPARKS) return;
+      const look = this.look(style, inner, depth);
+      this.sparks.push({
+        ...look,
+        x: at.x,
+        y: at.y,
+        vx: x * speed,
+        vy: y * speed,
+        drag,
+        gravity:
+          this.unit *
+          (kind === "willow" ? 0.13 : 0.08) *
+          DEPTHS[depth].scale,
+        age: 0,
+        life: kind === "willow" ? random(2.2, 3) : random(1.6, 2.2),
+        ...(kind === "split" && {
+          size: look.size * 1.4,
+          splitInto: style.inner,
+        }),
+      });
+    }
+  }
+
+  /** หน้าตาของอีโมจิหนึ่งตัว: ตัวไหน ใหญ่แค่ไหน เอียงและหมุนเท่าไร */
+  private look(style: Style, inner: boolean, depth: Depth = "focus") {
+    const size = clamp(this.unit * 0.036, 15, 34) * DEPTHS[depth].scale;
+    return {
+      depth,
+      emoji: inner ? style.inner : style.outer,
+      size: size * random(0.85, 1.15) * (inner ? 0.8 : 1),
+      angle: random(-0.35, 0.35),
+      spin: random(-0.8, 0.8),
+      color: style.color,
+    };
+  }
+
+  private splitSpark(parent: Spark, emoji: string): Spark[] {
+    const count = 7;
+    const speed = this.unit * 0.24 * DEPTHS[parent.depth].scale;
+    const turn = random(0, TAU);
+    return Array.from({ length: count }, (_, i) => {
+      const angle = turn + (i / count) * TAU;
+      return {
+        ...parent,
+        emoji,
+        splitInto: undefined,
+        vx: parent.vx * 0.4 + Math.cos(angle) * speed,
+        vy: parent.vy * 0.4 + Math.sin(angle) * speed,
+        drag: 2.6,
+        age: 0,
+        life: random(1, 1.5),
+        size: parent.size * 0.52,
+        spin: random(-1, 1),
+      };
+    });
+  }
+
+  private light(at: Point, color: Rgb, radius: number) {
+    this.glows.push({ ...at, color, radius, age: 0 });
+    this.onLight(rgba(color, 1), at);
+  }
+
+  /** หาจุดบนตัวหนังสือ โดยวาดลง canvas ชั่วคราวให้ตรงกับตำแหน่งจริงบนหน้าเว็บ */
+  private traceText(element: HTMLElement): Point[] {
+    const box = element.getBoundingClientRect();
+    const width = Math.ceil(box.width);
+    const height = Math.ceil(box.height);
+    if (!width || !height) return [];
+
+    const scratch = document.createElement("canvas");
+    scratch.width = width;
+    scratch.height = height;
+    const ctx = scratch.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return [];
+
+    const style = getComputedStyle(element);
+    ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    ctx.textAlign = "center";
+    const text = element.textContent ?? "";
+    const metrics = ctx.measureText(text);
+    const baseline =
+      (height +
+        metrics.fontBoundingBoxAscent -
+        metrics.fontBoundingBoxDescent) /
+      2;
+    ctx.fillText(text, width / 2, baseline);
+
+    const { data } = ctx.getImageData(0, 0, width, height);
+    // จอเล็กใช้ระยะห่างน้อยลง ตัวเลขยังอ่านออก
+    const gap = clamp(Math.sqrt((width * height) / 3600), 3, 9);
+    const points: Point[] = [];
+    for (let y = gap / 2; y < height; y += gap) {
+      for (let x = gap / 2; x < width; x += gap) {
+        const alpha = data[(Math.floor(y) * width + Math.floor(x)) * 4 + 3];
+        if (alpha > 128) points.push({ x: box.left + x, y: box.top + y });
+      }
+    }
+    return points;
+  }
+
+  /** สำหรับคนที่ตั้งค่าลดการเคลื่อนไหว: วาดพลุนิ่ง ๆ หนึ่งภาพ */
+  private drawStill() {
+    const spots: [number, number, Style, BurstKind][] = [
+      [0.16, 0.24, STYLES.heart[0], "heart"],
+      [0.84, 0.2, STYLES.star[0], "star"],
+      [0.5, 0.13, STYLES.willow[0], "willow"],
+      [0.3, 0.1, STYLES.flower[0], "flower"],
+      [0.72, 0.42, STYLES.peony[1], "peony"],
+    ];
+    for (const [x, y, style, kind] of spots) {
+      const at = { x: x * this.width, y: y * this.height };
+      this.burst(at, style, this.unit * 0.24, kind);
+    }
+    this.burst(
+      { x: this.width * 0.62, y: this.height * 0.5 },
+      STYLES.ring[1],
+      this.unit * 0.14,
+      "heart",
+      "far",
+    );
+    for (let i = 0; i < 40; i++) this.step(1 / 60);
+    this.onLight(rgba(PINK, 1), { x: this.width / 2, y: 0 });
+    this.render();
+  }
+
+  private render() {
+    const { ctx, dpr } = this;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+
+    // จากหลังมาหน้า: ไกล → โฟกัส → เมือง → แม่น้ำ → ใกล้กล้อง
+    this.resetPen("lighter");
+    this.renderGlows();
+    this.renderShells();
+    this.renderTails();
+
+    this.renderEmojis("far");
+    this.renderEmojis("focus");
+    this.renderGlyphs();
+
+    if (this.skyline) {
+      this.resetPen();
+      const { width } = this.skyline;
+      const top = Math.round(this.horizon * dpr);
+      ctx.drawImage(
+        this.skyline,
+        0,
+        0,
+        width,
+        top,
+        0,
+        0,
+        this.width,
+        this.horizon,
+      );
+    }
+    this.renderRiver();
+
+    this.renderEmojis("near");
+    this.renderPetals();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  /** กลับไปใช้พิกัดปกติ ถูกกว่า save/restore เพราะไม่ต้องจำค่าทั้งหมด */
+  private resetPen(mode: GlobalCompositeOperation = "source-over") {
+    const { ctx, dpr } = this;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalCompositeOperation = mode;
+    ctx.globalAlpha = 1;
+  }
+
+  private renderGlows() {
+    const { ctx } = this;
+    for (const { x, y, radius, age, color } of this.glows) {
+      ctx.globalAlpha = Math.pow(1 - age / 1.1, 2) * 0.22;
+      ctx.drawImage(
+        remember(this.flares, color, () => glowSprite(color)),
+        x - radius,
+        y - radius,
+        radius * 2,
+        radius * 2,
+      );
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  private renderShells() {
+    const { ctx } = this;
+    for (const shell of this.shells) {
+      if (shell.age < 0) continue;
+      const at = (time: number) => {
+        const t = easeOut(clamp(time / shell.duration, 0, 1));
+        return {
+          x: shell.from.x + (shell.to.x - shell.from.x) * t,
+          y: shell.from.y + (shell.to.y - shell.from.y) * t,
+        };
+      };
+      const head = at(shell.age);
+      const tail = at(shell.age - 0.14);
+      const trail = ctx.createLinearGradient(tail.x, tail.y, head.x, head.y);
+      trail.addColorStop(0, rgba(shell.color, 0));
+      trail.addColorStop(1, rgba(WHITE, 0.95));
+      ctx.strokeStyle = trail;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(tail.x, tail.y);
+      ctx.lineTo(head.x, head.y);
+      ctx.stroke();
+    }
+  }
+
+  /** หางแสงจาง ๆ หลังอีโมจิ ทำให้ยังรู้สึกว่าเป็นพลุ */
+  private renderTails() {
+    const { ctx } = this;
+    let color: Rgb | null = null;
+    for (const spark of this.sparks) {
+      if (spark.age < 0 || spark.depth !== "focus") continue;
+      const alpha = (1 - spark.age / spark.life) ** 3 * 0.5;
+      // จางจนมองไม่เห็นแล้ว ไม่ต้องวาด
+      if (alpha < 0.03) continue;
+      if (spark.color !== color) {
+        color = spark.color;
+        ctx.strokeStyle = rgba(color, 1);
+      }
+      ctx.globalAlpha = alpha;
+      ctx.lineWidth = spark.size * 0.07;
+      ctx.beginPath();
+      ctx.moveTo(spark.x - spark.vx * 0.22, spark.y - spark.vy * 0.22);
+      ctx.lineTo(spark.x, spark.y);
+      ctx.stroke();
+    }
+  }
+
+  private renderEmojis(depth: Depth) {
+    this.resetPen();
+    for (const spark of this.sparks) {
+      if (spark.age < 0 || spark.depth !== depth) continue;
+      const left = 1 - spark.age / spark.life;
+      // โตขึ้นตอนเพิ่งแตก แล้วหดและจางตอนใกล้ดับ
+      const grow = easeOut(clamp(spark.age / 0.25, 0, 1));
+      const shrink = clamp(left / 0.35, 0, 1);
+      this.stamp(
+        spark.emoji,
+        depth,
+        spark,
+        spark.size * (0.35 + 0.65 * grow) * (0.6 + 0.4 * shrink),
+        spark.angle,
+        shrink * DEPTHS[depth].alpha,
+      );
+    }
+  }
+
+  private renderPetals() {
+    this.resetPen();
+    for (const petal of this.petals) {
+      this.stamp(petal.emoji, "near", petal, petal.size, petal.angle, 0.5);
+    }
+  }
+
+  /** แปะอีโมจิที่เตรียมไว้หนึ่งตัว ความเบลอตามระยะอยู่ในภาพอยู่แล้ว */
+  private stamp(
+    emoji: string,
+    depth: Depth,
+    { x, y }: Point,
+    size: number,
+    angle: number,
+    alpha: number,
+  ) {
+    const { ctx, dpr } = this;
+    const { image, extent } = remember(this.sprites, `${depth}${emoji}`, () => {
+      // ภาพเบลอไม่ต้องละเอียดมาก ใช้พิกเซลน้อยลงได้
+      const pixels = depth === "focus" ? 44 * dpr : 40;
+      return emojiSprite(emoji, pixels, DEPTHS[depth].blur);
+    });
+    const cos = Math.cos(angle) * dpr;
+    const sin = Math.sin(angle) * dpr;
+    // ขนาดเดิมนับรวมขอบของภาพ ตัวอีโมจิจริงเล็กกว่านั้นเล็กน้อย
+    const full = size * 0.78 * extent;
+    ctx.setTransform(cos, sin, -sin, cos, x * dpr, y * dpr);
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(image, -full / 2, -full / 2, full, full);
+  }
+
+  private renderGlyphs() {
+    if (!this.glyphs.length) return;
+    this.resetPen();
+    const { ctx } = this;
+    for (const glyph of this.glyphs) {
+      const time = glyph.age - glyph.delay;
+      if (time < 0) continue;
+      const t = easeOut(clamp(time / GLYPH_FLIGHT, 0, 1));
+      const fade = clamp(
+        (time - GLYPH_FLIGHT - GLYPH_HOLD) / GLYPH_FADE,
+        0,
+        1,
+      );
+      const x = glyph.from.x + (glyph.to.x - glyph.from.x) * t;
+      const y = glyph.from.y + (glyph.to.y - glyph.from.y) * t;
+      ctx.globalAlpha = (1 - fade) * random(0.6, 1);
+      ctx.drawImage(
+        remember(this.dots, glyph.color, () => dotSprite(glyph.color)),
+        x - 2,
+        y + fade * fade * 26 - 2,
+        4,
+        4,
+      );
+    }
+  }
+
+  /** ตึกริมน้ำ วาดครั้งเดียวต่อขนาดจอ แล้วนำมาแปะทุกเฟรม */
+  private drawSkyline() {
+    // เผื่อใต้เส้นขอบน้ำไว้ ขอบล่างของตึกที่เบลอจะได้ไม่จาง
+    const spare = 12;
+    const newLayer = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(this.width * this.dpr));
+      canvas.height = Math.ceil((this.horizon + spare) * this.dpr);
+      const ctx = canvas.getContext("2d");
+      ctx?.scale(this.dpr, this.dpr);
+      return { canvas, ctx };
+    };
+    const city = newLayer();
+
+    // เลขสุ่มแบบคงที่ เมืองจึงหน้าตาเดิมทุกครั้ง
+    let seed = 2027;
+    const next = () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+
+    const rows = [
+      // แถวหลังอยู่ไกลกว่าจุดโฟกัส จึงเบลอ
+      { color: "#66194c", min: 0.07, max: 0.19, lights: 0, blur: 3.5 },
+      { color: "#2c0a2c", min: 0.03, max: 0.12, lights: 0.16, blur: 0 },
+    ];
+    for (const row of rows) {
+      const { canvas, ctx } = newLayer();
+      if (!ctx || !city.ctx) return null;
+      let x = -10;
+      while (x < this.width) {
+        const w = 18 + next() * 40;
+        const h = this.height * (row.min + next() * (row.max - row.min));
+        const top = this.horizon - h;
+        ctx.fillStyle = row.color;
+        ctx.fillRect(x, top, w + 1, h + spare);
+        // บางตึกมียอดแหลม
+        if (next() < 0.2) ctx.fillRect(x + w / 2 - 1, top - h * 0.28, 2, h * 0.28);
+
+        ctx.fillStyle = "rgba(255, 205, 170, 0.65)";
+        for (let wy = top + 7; wy < this.horizon - 6; wy += 8) {
+          for (let wx = x + 5; wx < x + w - 5; wx += 7) {
+            if (next() < row.lights) ctx.fillRect(wx, wy, 2, 3);
+          }
+        }
+        x += w + (next() < 0.25 ? 6 : 0);
+      }
+      city.ctx.drawImage(
+        lensBlur(canvas, row.blur * this.dpr),
+        0,
+        0,
+        this.width,
+        this.horizon + spare,
+      );
+    }
+    return city.canvas;
+  }
+
+  /** ย่อและกลับหัวฉากเหนือน้ำเก็บไว้หนึ่งภาพ แล้วส่ายทีละแถบให้ดูเหมือนผิวน้ำ */
+  private renderRiver() {
+    const { ctx, canvas, mirror } = this;
+    const reflection = mirror.getContext("2d");
+    if (!reflection) return;
+    const { width, height: depth } = mirror;
+    // บีบทั้งท้องฟ้าลงในแม่น้ำ พลุที่อยู่สูงจึงสะท้อนด้วย
+    reflection.setTransform(1, 0, 0, -1, 0, depth);
+    reflection.clearRect(0, 0, width, depth);
+    reflection.drawImage(
+      canvas,
+      0,
+      0,
+      canvas.width,
+      this.horizon * this.dpr,
+      0,
+      0,
+      width,
+      depth,
+    );
+
+    this.resetPen();
+    const strip = 3;
+    for (let y = 0; y < depth; y += strip) {
+      const far = y / depth;
+      const sway = Math.sin(y * 0.55 + this.clock * 2.4) * (1 + far * 7);
+      const tall = Math.min(strip, depth - y);
+      ctx.globalAlpha = 0.6 * (1 - far * 0.5);
+      ctx.drawImage(
+        mirror,
+        0,
+        y,
+        width,
+        tall,
+        sway,
+        this.horizon + y,
+        this.width,
+        tall,
+      );
+    }
+  }
+}
+
+/** คืนของที่เคยสร้างไว้ ถ้ายังไม่มีก็สร้างแล้วจำไว้ */
+function remember<K, V>(store: Map<K, V>, key: K, create: () => V): V {
+  let value = store.get(key);
+  if (!value) {
+    value = create();
+    store.set(key, value);
+  }
+  return value;
+}
