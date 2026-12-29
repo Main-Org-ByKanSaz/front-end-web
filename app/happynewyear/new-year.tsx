@@ -3,50 +3,80 @@
 import { useEffect, useRef, useState } from "react";
 
 import { Fireworks, type Point } from "./fireworks";
+import { Melody } from "./melody";
 import styles from "./new-year.module.css";
 
 const GREETING = "Happy New Year";
 
 /** ส่องแสงสีของพลุลงบนตัวหนังสือทุกชิ้น จากทิศที่พลุแตก แล้วค่อย ๆ จางลง */
-function lightText(stage: HTMLElement, color: string, at: Point, fade: boolean) {
-  stage.style.setProperty("--lit", color);
-  if (!fade) return;
-
-  const fills = [...stage.querySelectorAll<HTMLElement>("[data-fill]")];
-  const boxes = fills.map((fill) => fill.getBoundingClientRect());
-  fills.forEach((fill, i) => {
-    fill.style.setProperty("--light-x", `${at.x - boxes[i].left}px`);
-    fill.style.setProperty("--light-y", `${at.y - boxes[i].top}px`);
-    fill
-      .getAnimations()
-      .find((old) => old.id === "light")
-      ?.cancel();
-    fill.animate([{ "--power": "1" }, { "--power": "0" }] as Keyframe[], {
-      id: "light",
-      duration: 1500,
-      easing: "ease-out",
-    });
+function lightText(stage: HTMLElement, color: string, at: Point) {
+  const tints = [...stage.querySelectorAll<HTMLElement>("[data-tint]")];
+  const boxes = tints.map((tint) => tint.getBoundingClientRect());
+  tints.forEach((tint, i) => {
+    tint.style.setProperty("--lit", color);
+    tint.style.setProperty("--light-x", `${at.x - boxes[i].left}px`);
+    tint.style.setProperty("--light-y", `${at.y - boxes[i].top}px`);
+    tint.getAnimations().forEach((old) => old.cancel());
+    tint.animate({ opacity: [1, 0] }, { duration: 1500, easing: "ease-out" });
   });
 }
 
-/** ตัวหนังสือสองชั้น: แสงเรืองด้านหลัง และเนื้อตัวอักษรที่รับแสงด้านหน้า */
+/** ประกายทองวิ่งผ่านตัวหนังสือหนึ่งครั้ง */
+function sweepShine(stage: HTMLElement) {
+  const timing = { duration: 1700, easing: "ease-in-out" };
+  const [left, right] = ["translateX(-100%)", "translateX(100%)"];
+  for (const shine of stage.querySelectorAll("[data-shine]")) {
+    shine.animate({ transform: [left, right] }, timing);
+    shine.animate(
+      { transform: [right, left] },
+      { ...timing, pseudoElement: "::before" },
+    );
+  }
+}
+
+/**
+ * ตัวหนังสือหนึ่งชิ้นกับชั้นแสงของมัน (ดูใน new-year.module.css)
+ * ชั้นแสงใช้ข้อความจาก data-text เพื่อให้ textContent มีข้อความแค่ชุดเดียว
+ * เพราะพลุลูกแรกอ่าน textContent ไปเรียงเป็นตัวเลขปี
+ */
 function LitText({ children }: { children: string }) {
   return (
     <span className={styles.lit} data-text={children}>
-      <span className={styles.fill} data-fill="">
-        {children}
-      </span>
+      <span className={styles.fill}>{children}</span>
+      <span className={styles.tint} data-text={children} data-tint="" />
+      <span className={styles.shine} data-text={children} data-shine="" />
     </span>
+  );
+}
+
+function SpeakerIcon({ on }: { on: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="20"
+      height="20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" />
+      <path d={on ? "M15 9a4 4 0 0 1 0 6M18 6a8 8 0 0 1 0 12" : "m16 9 6 6M22 9l-6 6"} />
+    </svg>
   );
 }
 
 export function NewYear({ className }: { className: string }) {
   const [started, setStarted] = useState(false);
+  const [soundOn, setSoundOn] = useState(true);
   const stageRef = useRef<HTMLElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const yearRef = useRef<HTMLSpanElement>(null);
   const showRef = useRef<Fireworks | null>(null);
+  const melodyRef = useRef<Melody | null>(null);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -57,12 +87,17 @@ export function NewYear({ className }: { className: string }) {
     const show = new Fireworks({
       canvas: canvasRef.current,
       reducedMotion,
-      onLight: (color, at) => lightText(stage, color, at, !reducedMotion),
+      onLight: (color, at) => lightText(stage, color, at),
+      onFinale: () => sweepShine(stage),
     });
+    const melody = new Melody();
     showRef.current = show;
+    melodyRef.current = melody;
     return () => {
       show.destroy();
+      melody.destroy();
       showRef.current = null;
+      melodyRef.current = null;
     };
   }, []);
 
@@ -75,7 +110,15 @@ export function NewYear({ className }: { className: string }) {
     event.stopPropagation();
     if (started || !yearRef.current) return;
     showRef.current?.begin(yearRef.current);
+    melodyRef.current?.start();
     setStarted(true);
+  };
+
+  const toggleSound = (event: React.MouseEvent) => {
+    // ไม่ให้การกดปุ่มไปยิงพลุด้วย
+    event.stopPropagation();
+    melodyRef.current?.setOn(!soundOn);
+    setSoundOn(!soundOn);
   };
 
   // หลังเริ่มแล้ว แตะตรงไหนก็ยิงพลุไปตรงนั้น
@@ -116,6 +159,19 @@ export function NewYear({ className }: { className: string }) {
           พร้อมแล้ว จุดพลุเลย
         </button>
       </div>
+
+      <p className={styles.credit}>Created by Kan</p>
+
+      {started && (
+        <button
+          type="button"
+          className={styles.sound}
+          onClick={toggleSound}
+          aria-label={soundOn ? "ปิดเสียงเพลง" : "เปิดเสียงเพลง"}
+        >
+          <SpeakerIcon on={soundOn} />
+        </button>
+      )}
     </main>
   );
 }

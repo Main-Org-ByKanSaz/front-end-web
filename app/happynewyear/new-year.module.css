@@ -1,14 +1,4 @@
-/* ความแรงของแสงพลุบนตัวหนังสือ 1 = เพิ่งแตก, 0 = ดับแล้ว */
-@property --power {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 0;
-}
-
 .stage {
-  /* สีของพลุลูกล่าสุด fireworks.ts เป็นคนเปลี่ยน */
-  --lit: rgb(255 120 176);
-
   position: relative;
   display: grid;
   place-items: center;
@@ -105,12 +95,17 @@
   opacity: 0;
 }
 
-/* ขอบเข้มและแสงเรืองอยู่คนละชั้นกับเนื้อตัวอักษร เพราะเงาจะทับสีไล่เฉดถ้าอยู่ชั้นเดียวกัน */
+/*
+ * ตัวหนังสือมีสี่ชั้น ทุกชั้นวาดครั้งเดียว แล้วขยับแค่ opacity กับ transform
+ * การ์ดจอทำสองอย่างนี้ได้เองโดยไม่ต้องวาดตัวหนังสือใหม่ มือถือจึงลื่น
+ * อย่าใส่ animation ให้ background, text-shadow หรือสี เพราะจะวาดใหม่ทุกเฟรม
+ */
 .lit {
   position: relative;
   display: block;
 }
 
+/* ชั้น 1: ขอบเข้มและแสงเรือง */
 .lit::before {
   content: attr(data-text);
   position: absolute;
@@ -119,43 +114,67 @@
   -webkit-text-stroke: var(--edge) #2b0428;
   text-shadow:
     0 calc(var(--edge) * 0.7) 0 #2b0428,
-    0 0 var(--glow) color-mix(in srgb, var(--lit) 85%, transparent);
-  transition: text-shadow 700ms ease-out;
+    0 0 var(--glow) rgb(255 120 176 / 0.8);
 }
 
-/* สามชั้นจากบนลงล่าง: ประกายที่วิ่งผ่าน, แสงจากพลุ, สีชมพูพื้น */
-.fill {
-  position: relative;
-  display: block;
+.fill,
+.tint::before,
+.shine::before {
   color: transparent;
-  background-image:
-    linear-gradient(
-      105deg,
-      transparent 43%,
-      rgb(255 200 105 / 0.95) 50%,
-      transparent 57%
-    ),
-    radial-gradient(
-      circle max(26rem, 45vmax) at var(--light-x, 50%) var(--light-y, 0),
-      color-mix(in srgb, var(--lit) calc(var(--power) * 60%), transparent),
-      transparent
-    ),
-    linear-gradient(#ffffff 30%, #fff1f5 58%, #ffc6d8 86%);
-  background-size:
-    300% 100%,
-    100% 100%,
-    100% 100%;
-  background-position:
-    100% 0,
-    0 0,
-    0 0;
-  background-repeat: no-repeat;
   -webkit-background-clip: text;
   background-clip: text;
 }
 
-.stage[data-started="true"] .fill {
-  animation: sweep 5.5s ease-in-out 3.8s infinite;
+/* ชั้น 2: เนื้อตัวอักษร */
+.fill {
+  position: relative;
+  display: block;
+  background-image: linear-gradient(#ffffff 30%, #fff1f5 58%, #ffc6d8 86%);
+}
+
+.tint,
+.shine,
+.tint::before,
+.shine::before {
+  position: absolute;
+  inset: 0;
+}
+
+.tint::before,
+.shine::before {
+  content: attr(data-text);
+}
+
+/* ชั้น 3: สีของพลุลูกล่าสุด ส่องมาจากจุดที่แตก new-year.tsx ค่อย ๆ จางชั้นนี้ลง */
+.tint {
+  opacity: 0;
+  will-change: opacity;
+}
+
+.tint::before {
+  background-image: radial-gradient(
+    circle max(26rem, 45vmax) at var(--light-x, 50%) var(--light-y, 0),
+    color-mix(in srgb, var(--lit, transparent) 60%, transparent),
+    transparent
+  );
+}
+
+/*
+ * ชั้น 4: ประกายทอง new-year.tsx เลื่อนช่องแสงไปทางขวาพร้อมพลุชุดใหญ่
+ * ตัวหนังสือข้างในเลื่อนสวนเท่ากันจึงดูอยู่กับที่
+ */
+.shine {
+  overflow: hidden;
+  transform: translateX(-100%);
+  will-change: transform;
+  -webkit-mask-image: linear-gradient(105deg, transparent 38%, #000 50%, transparent 62%);
+  mask-image: linear-gradient(105deg, transparent 38%, #000 50%, transparent 62%);
+}
+
+.shine::before {
+  transform: translateX(100%);
+  will-change: transform;
+  background-image: linear-gradient(rgb(255 200 105 / 0.95) 0 0);
 }
 
 /* พลุลูกแรกใช้เวลา 0.9 วิ แล้วสะเก็ดเรียงเป็นตัวเลขอีกราว 1 วิ */
@@ -218,25 +237,41 @@
   transform: scale(0.97);
 }
 
-.gate button:focus-visible {
+.gate button:focus-visible,
+.sound:focus-visible {
   outline: 3px solid #fff3ee;
   outline-offset: 4px;
 }
 
-@keyframes sweep {
-  0% {
-    background-position:
-      100% 0,
-      0 0,
-      0 0;
-  }
-  32%,
-  100% {
-    background-position:
-      0 0,
-      0 0,
-      0 0;
-  }
+/* ลายน้ำผู้สร้าง ตัวเล็กจาง ๆ มุมล่างซ้าย */
+.credit {
+  position: absolute;
+  left: max(0.5rem, env(safe-area-inset-left));
+  bottom: max(0.5rem, env(safe-area-inset-bottom));
+  font-size: 6px;
+  line-height: 1;
+  color: rgb(255 243 238 / 0.45);
+  pointer-events: none;
+}
+
+/* ปุ่มเปิดปิดเพลง มุมล่างขวา */
+.sound {
+  position: absolute;
+  right: max(0.75rem, env(safe-area-inset-right));
+  bottom: max(0.75rem, env(safe-area-inset-bottom));
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  color: rgb(255 243 238 / 0.85);
+  background: rgb(26 5 32 / 0.55);
+  cursor: pointer;
+  transition: background-color 160ms ease-out;
+}
+
+.sound:hover {
+  background: rgb(26 5 32 / 0.85);
 }
 
 @keyframes appear {
@@ -273,10 +308,6 @@
   .stage[data-started="true"] .words > span {
     animation: none;
     opacity: 1;
-  }
-
-  .stage[data-started="true"] .fill {
-    animation: none;
   }
 
   .stage[data-started="true"] {

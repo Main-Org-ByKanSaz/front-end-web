@@ -82,11 +82,22 @@ interface Glow extends Point {
   radius: number;
 }
 
+/** ภาพตึกริมน้ำ เก็บเฉพาะแถบที่มีตึก */
+interface Skyline {
+  image: HTMLCanvasElement;
+  /** ขอบบนของแถบบนหน้าจอ */
+  top: number;
+  /** ความสูงถึงเส้นขอบน้ำ เป็นพิกเซลของภาพ */
+  rows: number;
+}
+
 export interface FireworksOptions {
   canvas: HTMLCanvasElement;
   reducedMotion: boolean;
   /** เรียกทุกครั้งที่พลุแตก ใช้ส่องแสงลงบนตัวหนังสือจากจุดที่แตก */
   onLight: (color: string, at: Point) => void;
+  /** เรียกตอนเริ่มยิงชุดใหญ่ */
+  onFinale: () => void;
 }
 
 // ธีม poppy love: แดงป๊อปปี้ ชมพู พีช และม่วงอ่อน
@@ -181,9 +192,28 @@ const FINALE_KINDS: readonly BurstKind[] = [
 const SPLIT_AFTER = 0.75;
 
 const PETALS = ["🌸", "💗", "🌺", "💖"];
+/** ใกล้กล้องเบลอมากจนดูรูปทรงไม่ออก ใช้แค่แบบฟุ้ง ๆ */
+const NEAR_KINDS: readonly BurstKind[] = ["peony", "willow"];
+
+const emojisOf = (kinds: readonly (keyof typeof STYLES)[]) =>
+  kinds.flatMap((kind) =>
+    STYLES[kind].flatMap(({ outer, inner }) => [outer, inner]),
+  );
+/** อีโมจิที่ใช้ในแต่ละระยะ เตรียมภาพไว้ก่อน จะได้ไม่สะดุดตอนพลุแตกครั้งแรก */
+const CAST: Record<Depth, ReadonlySet<string>> = {
+  near: new Set([...emojisOf(NEAR_KINDS), ...PETALS]),
+  far: new Set(emojisOf(MIX)),
+  focus: new Set(emojisOf([...MIX, "fountain"])),
+};
+
 /** จำนวนพิกเซลสูงสุดของภาพ จอ 4K/5K จึงไม่หนักเกินไป */
 const MAX_PIXELS = 4_500_000;
 const MAX_SPARKS = 900;
+/**
+ * มือถือจอ 120 Hz วาดเฟรมเว้นเฟรม (60 fps) จังหวะสม่ำเสมอดูลื่นกว่าพยายามวาด 120 แล้วไม่ทัน
+ * 10 ms = ข้ามเฉพาะจอที่เร็วกว่า 100 Hz จอ 60 และ 90 Hz ยังวาดทุกเฟรม
+ */
+const PHONE_FRAME_GAP = 10;
 
 const GLYPH_FLIGHT = 0.95;
 const GLYPH_HOLD = 0.9;
@@ -199,17 +229,20 @@ export class Fireworks {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly reducedMotion: boolean;
-  private readonly onLight: (color: string, at: Point) => void;
+  private readonly onLight: FireworksOptions["onLight"];
+  private readonly onFinale: FireworksOptions["onFinale"];
 
   private width = 0;
   private height = 0;
   private dpr = 1;
   /** เส้นขอบน้ำ */
   private horizon = 0;
-  private skyline: HTMLCanvasElement | null = null;
+  private skyline: Skyline | null = null;
   /** ภาพย่อของฉากเหนือน้ำ ใช้ทำเงาสะท้อน */
   private readonly mirror = document.createElement("canvas");
   private readonly sprites = new Map<string, Sprite>();
+  /** ภาพอีโมจิที่ยังไม่ได้เตรียม */
+  private unmade: { emoji: string; depth: Depth }[] = [];
   private readonly dots = new Map<Rgb, HTMLCanvasElement>();
   private readonly flares = new Map<Rgb, HTMLCanvasElement>();
 
@@ -219,6 +252,10 @@ export class Fireworks {
   private glows: Glow[] = [];
   private petals: Petal[] = [];
 
+  /** เวลาอย่างน้อยระหว่างเฟรม (ms) */
+  private readonly frameGap = window.matchMedia("(pointer: coarse)").matches
+    ? PHONE_FRAME_GAP
+    : 0;
   private frame = 0;
   private lastTime = 0;
   private clock = 0;
@@ -231,13 +268,14 @@ export class Fireworks {
   private quality = 1;
   private slowFrames = 0;
 
-  constructor({ canvas, reducedMotion, onLight }: FireworksOptions) {
+  constructor({ canvas, reducedMotion, onLight, onFinale }: FireworksOptions) {
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Canvas 2D is not supported");
     this.canvas = canvas;
     this.ctx = ctx;
     this.reducedMotion = reducedMotion;
     this.onLight = onLight;
+    this.onFinale = onFinale;
 
     this.resize();
     window.addEventListener("resize", this.resize);
@@ -334,6 +372,7 @@ export class Fireworks {
     // สลับทิศ: ซ้ายไปขวา, ขวาไปซ้าย, จากกลางออกสองข้าง
     const direction = this.finales % 3;
     this.finales++;
+    this.onFinale();
     this.fountain(this.width * 0.1);
     this.fountain(this.width * 0.9);
     // จอแคบยิงน้อยลง จะได้ไม่ซ้อนกันจนดูไม่ออก
@@ -361,9 +400,8 @@ export class Fireworks {
       const y = random(0.34, 0.6) * this.height;
       this.launchAt({ x, y }, this.nextKind(), { depth: "far" });
     } else if (roll < 0.42) {
-      // ใกล้กล้องเบลอมากจนดูรูปทรงไม่ออก ใช้แค่แบบฟุ้ง ๆ
       const y = random(0.15, 0.45) * this.height;
-      this.launchAt({ x, y }, pick(["peony", "willow"]), { depth: "near" });
+      this.launchAt({ x, y }, pick(NEAR_KINDS), { depth: "near" });
     } else {
       this.launchAt({ x, y: random(0.1, 0.5) * this.height });
     }
@@ -407,6 +445,22 @@ export class Fireworks {
   private readonly resize = () => {
     this.width = window.innerWidth;
     this.height = window.innerHeight;
+    this.fitCanvas();
+    this.horizon = Math.round(this.height * 0.84);
+    this.skyline = this.drawSkyline();
+    this.sprites.clear();
+    this.unmade = (Object.keys(CAST) as Depth[]).flatMap((depth) =>
+      [...CAST[depth]].map((emoji) => ({ emoji, depth })),
+    );
+    this.mirror.width = Math.max(1, Math.round(this.width / 2));
+    this.mirror.height = Math.max(1, this.height - this.horizon);
+    // ตำแหน่งตัวเลขเดิมใช้ไม่ได้แล้วเมื่อขนาดจอเปลี่ยน
+    this.glyphs = [];
+    this.render();
+  };
+
+  /** ตั้งจำนวนพิกเซลของ canvas ตามจอและคุณภาพตอนนี้ */
+  private fitCanvas() {
     this.dpr =
       Math.min(
         window.devicePixelRatio || 1,
@@ -415,26 +469,22 @@ export class Fireworks {
       ) * this.quality;
     this.canvas.width = Math.round(this.width * this.dpr);
     this.canvas.height = Math.round(this.height * this.dpr);
-    // เปลี่ยนขนาด canvas แล้วค่าพวกนี้จะถูกล้าง
+    // เปลี่ยนขนาด canvas แล้วค่านี้จะถูกล้าง
     this.ctx.lineCap = "round";
-    this.horizon = Math.round(this.height * 0.84);
-    this.skyline = this.drawSkyline();
-    this.sprites.clear();
-    this.mirror.width = Math.max(1, Math.round(this.width / 2));
-    this.mirror.height = Math.max(1, this.height - this.horizon);
-    // ตำแหน่งตัวเลขเดิมใช้ไม่ได้แล้วเมื่อขนาดจอเปลี่ยน
-    this.glyphs = [];
-    this.render();
-  };
+  }
 
   private readonly tick = (now: number) => {
+    this.frame = requestAnimationFrame(this.tick);
     const elapsed = now - (this.lastTime || now);
+    if (this.lastTime && elapsed < this.frameGap) return;
     const dt = Math.min(elapsed / 1000, 1 / 30);
     this.lastTime = now;
     this.watchSpeed(elapsed);
+    // เตรียมภาพอีโมจิเฟรมละตัว ระหว่างที่คนยังอ่านหน้าแรกอยู่
+    const next = this.unmade.pop();
+    if (next) this.sprite(next.emoji, next.depth);
     this.step(dt);
     this.render();
-    this.frame = requestAnimationFrame(this.tick);
   };
 
   /** ถ้าช้ากว่า 45 fps ต่อเนื่อง ให้ลดความละเอียดลงทีละขั้น ภาพจะยังลื่น */
@@ -445,7 +495,8 @@ export class Fireworks {
     if (this.slowFrames < 45 || this.quality <= 0.5) return;
     this.slowFrames = 0;
     this.quality -= 0.25;
-    this.resize();
+    // ภาพตึกกับอีโมจิใช้ของเดิมต่อได้ ไม่ต้องสร้างใหม่ให้สะดุด
+    this.fitCanvas();
   }
 
   private step(dt: number) {
@@ -648,7 +699,6 @@ export class Fireworks {
       "far",
     );
     for (let i = 0; i < 40; i++) this.step(1 / 60);
-    this.onLight(rgba(PINK, 1), { x: this.width / 2, y: 0 });
     this.render();
   }
 
@@ -669,18 +719,17 @@ export class Fireworks {
 
     if (this.skyline) {
       this.resetPen();
-      const { width } = this.skyline;
-      const top = Math.round(this.horizon * dpr);
+      const { image, top, rows } = this.skyline;
       ctx.drawImage(
-        this.skyline,
+        image,
         0,
         0,
-        width,
+        image.width,
+        rows,
+        0,
         top,
-        0,
-        0,
         this.width,
-        this.horizon,
+        this.horizon - top,
       );
     }
     this.renderRiver();
@@ -786,6 +835,14 @@ export class Fireworks {
     }
   }
 
+  private sprite(emoji: string, depth: Depth) {
+    return remember(this.sprites, `${depth}${emoji}`, () => {
+      // ภาพเบลอไม่ต้องละเอียดมาก ใช้พิกเซลน้อยลงได้
+      const pixels = depth === "focus" ? 44 * this.dpr : 40;
+      return emojiSprite(emoji, pixels, DEPTHS[depth].blur);
+    });
+  }
+
   /** แปะอีโมจิที่เตรียมไว้หนึ่งตัว ความเบลอตามระยะอยู่ในภาพอยู่แล้ว */
   private stamp(
     emoji: string,
@@ -796,11 +853,7 @@ export class Fireworks {
     alpha: number,
   ) {
     const { ctx, dpr } = this;
-    const { image, extent } = remember(this.sprites, `${depth}${emoji}`, () => {
-      // ภาพเบลอไม่ต้องละเอียดมาก ใช้พิกเซลน้อยลงได้
-      const pixels = depth === "focus" ? 44 * dpr : 40;
-      return emojiSprite(emoji, pixels, DEPTHS[depth].blur);
-    });
+    const { image, extent } = this.sprite(emoji, depth);
     const cos = Math.cos(angle) * dpr;
     const sin = Math.sin(angle) * dpr;
     // ขนาดเดิมนับรวมขอบของภาพ ตัวอีโมจิจริงเล็กกว่านั้นเล็กน้อย
@@ -837,18 +890,21 @@ export class Fireworks {
   }
 
   /** ตึกริมน้ำ วาดครั้งเดียวต่อขนาดจอ แล้วนำมาแปะทุกเฟรม */
-  private drawSkyline() {
+  private drawSkyline(): Skyline | null {
     // เผื่อใต้เส้นขอบน้ำไว้ ขอบล่างของตึกที่เบลอจะได้ไม่จาง
     const spare = 12;
+    // ตึกที่สูงที่สุดรวมยอดแหลมไม่เกิน 25% ของจอ เหนือกว่านั้นว่างเปล่า ไม่ต้องเก็บ
+    const top = Math.floor(this.horizon - this.height * 0.25 - 8);
     const newLayer = () => {
       const canvas = document.createElement("canvas");
       canvas.width = Math.max(1, Math.round(this.width * this.dpr));
-      canvas.height = Math.ceil((this.horizon + spare) * this.dpr);
+      canvas.height = Math.ceil((this.horizon + spare - top) * this.dpr);
       const ctx = canvas.getContext("2d");
-      ctx?.scale(this.dpr, this.dpr);
+      ctx?.setTransform(this.dpr, 0, 0, this.dpr, 0, -top * this.dpr);
       return { canvas, ctx };
     };
     const city = newLayer();
+    city.ctx?.resetTransform();
 
     // เลขสุ่มแบบคงที่ เมืองจึงหน้าตาเดิมทุกครั้ง
     let seed = 2027;
@@ -869,29 +925,27 @@ export class Fireworks {
       while (x < this.width) {
         const w = 18 + next() * 40;
         const h = this.height * (row.min + next() * (row.max - row.min));
-        const top = this.horizon - h;
+        const roof = this.horizon - h;
         ctx.fillStyle = row.color;
-        ctx.fillRect(x, top, w + 1, h + spare);
+        ctx.fillRect(x, roof, w + 1, h + spare);
         // บางตึกมียอดแหลม
-        if (next() < 0.2) ctx.fillRect(x + w / 2 - 1, top - h * 0.28, 2, h * 0.28);
+        if (next() < 0.2) ctx.fillRect(x + w / 2 - 1, roof - h * 0.28, 2, h * 0.28);
 
         ctx.fillStyle = "rgba(255, 205, 170, 0.65)";
-        for (let wy = top + 7; wy < this.horizon - 6; wy += 8) {
+        for (let wy = roof + 7; wy < this.horizon - 6; wy += 8) {
           for (let wx = x + 5; wx < x + w - 5; wx += 7) {
             if (next() < row.lights) ctx.fillRect(wx, wy, 2, 3);
           }
         }
         x += w + (next() < 0.25 ? 6 : 0);
       }
-      city.ctx.drawImage(
-        lensBlur(canvas, row.blur * this.dpr),
-        0,
-        0,
-        this.width,
-        this.horizon + spare,
-      );
+      city.ctx.drawImage(lensBlur(canvas, row.blur * this.dpr), 0, 0);
     }
-    return city.canvas;
+    return {
+      image: city.canvas,
+      top,
+      rows: Math.round((this.horizon - top) * this.dpr),
+    };
   }
 
   /** ย่อและกลับหัวฉากเหนือน้ำเก็บไว้หนึ่งภาพ แล้วส่ายทีละแถบให้ดูเหมือนผิวน้ำ */
