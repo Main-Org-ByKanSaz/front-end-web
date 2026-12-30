@@ -16,7 +16,7 @@ export interface Sprite {
 const EMOJI_FONT =
   '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
 
-function newCanvas(width: number, height = width) {
+export function newCanvas(width: number, height = width) {
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.ceil(width));
   canvas.height = Math.max(1, Math.ceil(height));

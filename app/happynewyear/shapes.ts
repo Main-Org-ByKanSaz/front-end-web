@@ -11,6 +11,10 @@ export type ShapePoint = Point & { inner: boolean };
 export const TAU = Math.PI * 2;
 export const random = (min: number, max: number) =>
   min + Math.random() * (max - min);
+export const pick = <T>(list: readonly T[]) =>
+  list[Math.floor(Math.random() * list.length)];
+export const clamp = (value: number, min: number, max: number) =>
+  Math.min(max, Math.max(min, value));
 
 /** วางจุดบนเส้นโค้งให้ห่างเท่า ๆ กัน อีโมจิจึงไม่กองรวมกัน */
 function along(

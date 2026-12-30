@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import { Fireworks, type Point } from "./fireworks";
@@ -68,9 +69,28 @@ function SpeakerIcon({ on }: { on: boolean }) {
   );
 }
 
+/** มือที่แตะให้ดูเป็นตัวอย่าง onTap ถูกเรียกตอนปลายนิ้วกดลงพอดี */
+function TapGuide({ onTap }: { onTap: (at: Point) => void }) {
+  const tap = (event: React.AnimationEvent<HTMLElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    onTap({ x: box.left + box.width / 2, y: box.top + box.height / 2 });
+  };
+
+  return (
+    <div className={styles.guide} aria-hidden="true">
+      <span className={styles.ripple} onAnimationStart={tap} onAnimationIteration={tap} />
+      <svg className={styles.hand} viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M6 15V4a2 2 0 0 1 4 0v5a2 2 0 0 1 4 .5 2 2 0 0 1 4 1 2 2 0 0 1 4 .8V14a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-6-2.3l-3.6-3.6a2 2 0 0 1 2.8-2.8z" />
+        <path d="M10 9v3M14 9.5V12M18 10.5V12" />
+      </svg>
+    </div>
+  );
+}
+
 export function NewYear({ className }: { className: string }) {
   const [started, setStarted] = useState(false);
   const [soundOn, setSoundOn] = useState(true);
+  const [tapped, setTapped] = useState(false);
   const stageRef = useRef<HTMLElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -106,24 +126,24 @@ export function NewYear({ className }: { className: string }) {
     if (started) headingRef.current?.focus({ preventScroll: true });
   }, [started]);
 
-  const start = (event: React.MouseEvent<HTMLButtonElement>) => {
-    event.stopPropagation();
+  const start = () => {
     if (started || !yearRef.current) return;
     showRef.current?.begin(yearRef.current);
     melodyRef.current?.start();
     setStarted(true);
   };
 
-  const toggleSound = (event: React.MouseEvent) => {
-    // ไม่ให้การกดปุ่มไปยิงพลุด้วย
-    event.stopPropagation();
+  const toggleSound = () => {
     melodyRef.current?.setOn(!soundOn);
     setSoundOn(!soundOn);
   };
 
   // หลังเริ่มแล้ว แตะตรงไหนก็ยิงพลุไปตรงนั้น
-  const launch = (event: React.MouseEvent) => {
-    if (started) showRef.current?.launchAt({ x: event.clientX, y: event.clientY });
+  // ใช้ pointerdown เพราะตอบสนองทันทีที่นิ้วแตะ และแตะพร้อมกันหลายนิ้วได้
+  const launch = (event: React.PointerEvent) => {
+    if (!started || event.button !== 0) return;
+    showRef.current?.tapAt({ x: event.clientX, y: event.clientY });
+    setTapped(true);
   };
 
   return (
@@ -131,7 +151,7 @@ export function NewYear({ className }: { className: string }) {
       ref={stageRef}
       className={`${className} ${styles.stage}`}
       data-started={started}
-      onClick={launch}
+      onPointerDown={launch}
     >
       <canvas ref={canvasRef} className={styles.canvas} aria-hidden="true" />
 
@@ -160,6 +180,24 @@ export function NewYear({ className }: { className: string }) {
         </button>
       </div>
 
+      {started && !tapped && (
+        <>
+          <TapGuide onTap={(at) => showRef.current?.tapAt(at)} />
+          <p className={styles.hint}>แตะตรงไหนก็ได้ เพื่อจุดพลุ</p>
+        </>
+      )}
+
+      {started && (
+        <Link
+          href="/happynewyear/blessings"
+          className={styles.blessings}
+          // ไม่ให้การกดปุ่มไปยิงพลุด้วย
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <span aria-hidden="true">🎲</span> สุ่มคำอวยพร
+        </Link>
+      )}
+
       <p className={styles.credit}>Created by Kan</p>
 
       {started && (
@@ -167,6 +205,8 @@ export function NewYear({ className }: { className: string }) {
           type="button"
           className={styles.sound}
           onClick={toggleSound}
+          // ไม่ให้การกดปุ่มไปยิงพลุด้วย
+          onPointerDown={(event) => event.stopPropagation()}
           aria-label={soundOn ? "ปิดเสียงเพลง" : "เปิดเสียงเพลง"}
         >
           <SpeakerIcon on={soundOn} />

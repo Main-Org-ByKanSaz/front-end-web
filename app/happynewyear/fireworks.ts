@@ -1,7 +1,15 @@
 // พลุทั้งหมดเป็นอีโมจิที่วาดด้วย Canvas ล้วน ๆ ไม่ใช้ไลบรารีหรือรูปภาพ
 // ท้องฟ้าอยู่ใน CSS ส่วนไฟล์นี้วาดพลุ ตึกริมน้ำ และเงาสะท้อนในแม่น้ำ
 
-import { type BurstKind, type Point, random, SHAPES, TAU } from "./shapes";
+import {
+  type BurstKind,
+  clamp,
+  pick,
+  type Point,
+  random,
+  SHAPES,
+  TAU,
+} from "./shapes";
 import {
   dotSprite,
   emojiSprite,
@@ -11,6 +19,7 @@ import {
   rgba,
   type Sprite,
 } from "./sprites";
+import { Waterfront } from "./waterfront";
 
 export type { Point };
 
@@ -219,10 +228,6 @@ const GLYPH_FLIGHT = 0.95;
 const GLYPH_HOLD = 0.9;
 const GLYPH_FADE = 1.1;
 
-const pick = <T>(list: readonly T[]) =>
-  list[Math.floor(Math.random() * list.length)];
-const clamp = (value: number, min: number, max: number) =>
-  Math.min(max, Math.max(min, value));
 const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
 
 export class Fireworks {
@@ -238,6 +243,8 @@ export class Fireworks {
   /** เส้นขอบน้ำ */
   private horizon = 0;
   private skyline: Skyline | null = null;
+  /** คนเดิน โคมลอย และเรือ */
+  private readonly waterfront = new Waterfront();
   /** ภาพย่อของฉากเหนือน้ำ ใช้ทำเงาสะท้อน */
   private readonly mirror = document.createElement("canvas");
   private readonly sprites = new Map<string, Sprite>();
@@ -316,22 +323,45 @@ export class Fireworks {
     });
     this.nextLaunch = this.clock + 2.6;
     this.nextFinale = this.clock + FINALE_EVERY;
+    this.waterfront.releaseLanterns();
     this.petals = Array.from({ length: this.width < 640 ? 5 : 9 }, () =>
       this.newPetal(random(-0.6, 0) * this.height),
     );
   }
 
+  /** คนแตะจอ: มีประกายใต้นิ้วทันที แล้วจรวดพุ่งเร็วไปแตกเป็นลูกใหญ่ตรงนั้น */
+  tapAt(target: Point) {
+    if (this.reducedMotion) return;
+    const at = this.inSky(target);
+    this.glows.push({ ...at, color: PINK, radius: this.unit * 0.16, age: 0 });
+    for (let i = 0; i < 6; i++) {
+      const angle = (i / 6) * TAU;
+      this.sparks.push({
+        ...this.look(STYLES.willow[0], true),
+        ...at,
+        emoji: "✨",
+        vx: Math.cos(angle) * this.unit * 0.16,
+        vy: Math.sin(angle) * this.unit * 0.16,
+        drag: 4,
+        gravity: 0,
+        age: 0,
+        life: 0.6,
+      });
+    }
+    this.launchAt(target, this.nextKind(), { tapped: true });
+  }
+
   /** ยิงพลุไปแตกตรงจุดที่กำหนด */
-  launchAt(
+  private launchAt(
     target: Point,
     kind = this.nextKind(),
-    { delay = 0, depth = "focus" }: { delay?: number; depth?: Depth } = {},
+    {
+      delay = 0,
+      depth = "focus",
+      tapped = false,
+    }: { delay?: number; depth?: Depth; tapped?: boolean } = {},
   ) {
-    if (this.reducedMotion) return;
-    const to = {
-      x: target.x,
-      y: clamp(target.y, this.height * 0.06, this.horizon * 0.82),
-    };
+    const to = this.inSky(target);
     const style = pick(STYLES[kind]);
     const from = {
       x: clamp(to.x + random(-0.08, 0.08) * this.width, 0, this.width),
@@ -344,14 +374,19 @@ export class Fireworks {
       to,
       color: style.color,
       age: -delay,
-      duration: 0.75 + climb * 0.7,
+      duration: (0.75 + climb * 0.7) * (tapped ? 0.45 : 1),
       onBurst: () => {
-        const radius =
-          this.unit * random(0.22, 0.32) * DEPTHS[depth].scale;
+        const size = tapped ? random(0.3, 0.36) : random(0.22, 0.32);
+        const radius = this.unit * size * DEPTHS[depth].scale;
         this.light(to, style.color, radius * 2.4);
         this.burst(to, style, radius, kind, depth);
       },
     });
+  }
+
+  /** พลุต้องแตกเหนือเมืองเสมอ แม้แตะที่ตึกหรือแม่น้ำ */
+  private inSky({ x, y }: Point): Point {
+    return { x, y: clamp(y, this.height * 0.06, this.horizon * 0.82) };
   }
 
   /** หยิบแบบพลุจากถุงที่สับแล้วจนหมด ค่อยสับใหม่ จึงได้เห็นครบทุกแบบ */
@@ -447,6 +482,13 @@ export class Fireworks {
     this.height = window.innerHeight;
     this.fitCanvas();
     this.horizon = Math.round(this.height * 0.84);
+    this.waterfront.resize({
+      width: this.width,
+      horizon: this.horizon,
+      river: this.height - this.horizon,
+      unit: this.unit,
+      dpr: this.dpr,
+    });
     this.skyline = this.drawSkyline();
     this.sprites.clear();
     this.unmade = (Object.keys(CAST) as Depth[]).flatMap((depth) =>
@@ -495,12 +537,13 @@ export class Fireworks {
     if (this.slowFrames < 45 || this.quality <= 0.5) return;
     this.slowFrames = 0;
     this.quality -= 0.25;
-    // ภาพตึกกับอีโมจิใช้ของเดิมต่อได้ ไม่ต้องสร้างใหม่ให้สะดุด
+    // ภาพเมืองกับอีโมจิใช้ของเดิมต่อได้ ไม่ต้องสร้างใหม่ให้สะดุด
     this.fitCanvas();
   }
 
   private step(dt: number) {
     this.clock += dt;
+    this.waterfront.step(dt);
 
     if (this.clock >= this.nextFinale) {
       this.finale();
@@ -698,6 +741,7 @@ export class Fireworks {
       "heart",
       "far",
     );
+    this.waterfront.scatterLanterns();
     for (let i = 0; i < 40; i++) this.step(1 / 60);
     this.render();
   }
@@ -707,7 +751,9 @@ export class Fireworks {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
 
-    // จากหลังมาหน้า: ไกล → โฟกัส → เมือง → แม่น้ำ → ใกล้กล้อง
+    // จากหลังมาหน้า: โคมลอย → พลุ → เมือง → คนเดิน → แม่น้ำ → เรือ → ใกล้กล้อง
+    this.resetPen();
+    this.waterfront.drawLanterns(ctx, dpr);
     this.resetPen("lighter");
     this.renderGlows();
     this.renderShells();
@@ -732,7 +778,10 @@ export class Fireworks {
         this.horizon - top,
       );
     }
+    // วาดก่อนแม่น้ำ เงาของคนจึงสะท้อนในน้ำด้วย
+    this.waterfront.drawPeople(ctx, dpr);
     this.renderRiver();
+    this.waterfront.drawBoats(ctx, dpr);
 
     this.renderEmojis("near");
     this.renderPetals();
@@ -940,6 +989,10 @@ export class Fireworks {
         x += w + (next() < 0.25 ? 6 : 0);
       }
       city.ctx.drawImage(lensBlur(canvas, row.blur * this.dpr), 0, 0);
+    }
+    if (city.ctx) {
+      city.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, -top * this.dpr);
+      this.waterfront.paintWalkway(city.ctx);
     }
     return {
       image: city.canvas,
