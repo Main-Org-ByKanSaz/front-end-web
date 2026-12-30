@@ -27,10 +27,21 @@ function sweepShine(stage: HTMLElement) {
   const timing = { duration: 1700, easing: "ease-in-out" };
   const [left, right] = ["translateX(-100%)", "translateX(100%)"];
   for (const shine of stage.querySelectorAll("[data-shine]")) {
-    shine.animate({ transform: [left, right] }, timing);
+    // ปกติชั้นนี้ซ่อนด้วย opacity 0 การ์ดจอจึงข้ามไปได้เลยตอนไม่มีประกาย
+    shine.animate({ transform: [left, right], opacity: [1, 1] }, timing);
     shine.animate(
       { transform: [right, left] },
       { ...timing, pseudoElement: "::before" },
+    );
+  }
+}
+
+/** มือถือ: ตัวหนังสือเรืองทองพร้อมพลุชุดใหญ่ เปลี่ยนแค่ opacity จึงไม่ต้องวาดใหม่ */
+function glowGold(stage: HTMLElement) {
+  for (const tint of stage.querySelectorAll("[data-tint]")) {
+    tint.animate(
+      { opacity: [0, 0.8, 0] },
+      { duration: 1500, easing: "ease-in-out" },
     );
   }
 }
@@ -104,11 +115,15 @@ export function NewYear({ className }: { className: string }) {
     const reducedMotion = window.matchMedia(
       "(prefers-reduced-motion: reduce)",
     ).matches;
+    // แสงบนตัวหนังสือแบบเต็มกินแรงมือถือพอ ๆ กับพลุทั้งฉาก มือถือจึงใช้แบบเบา
+    const phone = window.matchMedia("(pointer: coarse)").matches;
     const show = new Fireworks({
       canvas: canvasRef.current,
       reducedMotion,
-      onLight: (color, at) => lightText(stage, color, at),
-      onFinale: () => sweepShine(stage),
+      onLight: (color, at) => {
+        if (!phone) lightText(stage, color, at);
+      },
+      onFinale: () => (phone ? glowGold(stage) : sweepShine(stage)),
     });
     const melody = new Melody();
     showRef.current = show;

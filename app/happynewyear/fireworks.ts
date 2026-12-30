@@ -12,12 +12,12 @@ import {
 } from "./shapes";
 import {
   dotSprite,
-  emojiSprite,
   glowSprite,
   lensBlur,
   type Rgb,
   rgba,
   type Sprite,
+  SpriteSheet,
 } from "./sprites";
 import { Waterfront } from "./waterfront";
 
@@ -218,11 +218,16 @@ const CAST: Record<Depth, ReadonlySet<string>> = {
 /** จำนวนพิกเซลสูงสุดของภาพ จอ 4K/5K จึงไม่หนักเกินไป */
 const MAX_PIXELS = 4_500_000;
 const MAX_SPARKS = 900;
+/** มือถือวาดฉากที่ 1.5 เท่า (ตัวหนังสือยังคมเต็มจอ) และมีอีโมจิพร้อมกันน้อยลง */
+const PHONE_DPR = 1.5;
+const PHONE_SPARKS = 340;
 /**
  * มือถือจอ 120 Hz วาดเฟรมเว้นเฟรม (60 fps) จังหวะสม่ำเสมอดูลื่นกว่าพยายามวาด 120 แล้วไม่ทัน
  * 10 ms = ข้ามเฉพาะจอที่เร็วกว่า 100 Hz จอ 60 และ 90 Hz ยังวาดทุกเฟรม
  */
 const PHONE_FRAME_GAP = 10;
+/** 30 fps สำหรับเครื่องที่วาดไม่ทันจริง ๆ */
+const STEADY_FRAME_GAP = 28;
 
 const GLYPH_FLIGHT = 0.95;
 const GLYPH_HOLD = 0.9;
@@ -245,9 +250,10 @@ export class Fireworks {
   private skyline: Skyline | null = null;
   /** คนเดิน โคมลอย และเรือ */
   private readonly waterfront = new Waterfront();
-  /** ภาพย่อของฉากเหนือน้ำ ใช้ทำเงาสะท้อน */
+  /** ฉากเหนือน้ำแบบย่อ ใช้ทำเงาสะท้อน */
   private readonly mirror = document.createElement("canvas");
   private readonly sprites = new Map<string, Sprite>();
+  private sheet = new SpriteSheet(1, 1);
   /** ภาพอีโมจิที่ยังไม่ได้เตรียม */
   private unmade: { emoji: string; depth: Depth }[] = [];
   private readonly dots = new Map<Rgb, HTMLCanvasElement>();
@@ -259,10 +265,10 @@ export class Fireworks {
   private glows: Glow[] = [];
   private petals: Petal[] = [];
 
+  private readonly phone = window.matchMedia("(pointer: coarse)").matches;
   /** เวลาอย่างน้อยระหว่างเฟรม (ms) */
-  private readonly frameGap = window.matchMedia("(pointer: coarse)").matches
-    ? PHONE_FRAME_GAP
-    : 0;
+  private frameGap = this.phone ? PHONE_FRAME_GAP : 0;
+  private readonly maxSparks = this.phone ? PHONE_SPARKS : MAX_SPARKS;
   private frame = 0;
   private lastTime = 0;
   private clock = 0;
@@ -273,7 +279,11 @@ export class Fireworks {
 
   /** ลดความละเอียดเองเมื่อเครื่องวาดไม่ทัน (1 = เต็ม) */
   private quality = 1;
-  private slowFrames = 0;
+  private watched = 0;
+  private watchedTime = 0;
+  /** true = ใช้ 30 fps คงที่แล้ว */
+  private steady = false;
+  private drawn = 0;
 
   constructor({ canvas, reducedMotion, onLight, onFinale }: FireworksOptions) {
     const ctx = canvas.getContext("2d");
@@ -457,7 +467,8 @@ export class Fireworks {
   /** อีโมจิพุ่งขึ้นจากริมน้ำต่อเนื่องราวหนึ่งวินาที แล้วร่วงกลับลงมา */
   private fountain(x: number) {
     const style = pick(STYLES.fountain);
-    for (let i = 0; i < 30; i++) {
+    const count = this.phone ? 18 : 30;
+    for (let i = 0; i < count; i++) {
       this.sparks.push({
         ...this.look(style, i % 3 === 0),
         x,
@@ -466,7 +477,7 @@ export class Fireworks {
         vy: -random(0.85, 1.2) * this.unit,
         drag: 0.5,
         gravity: this.unit * 0.8,
-        age: -i * 0.04,
+        age: (-i / count) * 1.2,
         life: random(2.2, 2.8),
       });
     }
@@ -494,6 +505,8 @@ export class Fireworks {
     this.unmade = (Object.keys(CAST) as Depth[]).flatMap((depth) =>
       [...CAST[depth]].map((emoji) => ({ emoji, depth })),
     );
+    const colors = new Set(Object.values(STYLES).flat().map(({ color }) => color));
+    this.sheet = new SpriteSheet(this.dpr, this.unmade.length + colors.size);
     this.mirror.width = Math.max(1, Math.round(this.width / 2));
     this.mirror.height = Math.max(1, this.height - this.horizon);
     // ตำแหน่งตัวเลขเดิมใช้ไม่ได้แล้วเมื่อขนาดจอเปลี่ยน
@@ -506,7 +519,7 @@ export class Fireworks {
     this.dpr =
       Math.min(
         window.devicePixelRatio || 1,
-        2,
+        this.phone ? PHONE_DPR : 2,
         Math.sqrt(MAX_PIXELS / (this.width * this.height)),
       ) * this.quality;
     this.canvas.width = Math.round(this.width * this.dpr);
@@ -529,16 +542,29 @@ export class Fireworks {
     this.render();
   };
 
-  /** ถ้าช้ากว่า 45 fps ต่อเนื่อง ให้ลดความละเอียดลงทีละขั้น ภาพจะยังลื่น */
+  /**
+   * ดูค่าเฉลี่ยทุก 45 เฟรม ถ้าช้ากว่า 50 fps ให้ลดความละเอียดลงทีละขั้น
+   * ใช้ค่าเฉลี่ยเพราะเครื่องที่สะดุดเฟรมเว้นเฟรมก็ดูกระตุก แม้ไม่ได้ช้าทุกเฟรม
+   */
   private watchSpeed(elapsed: number) {
-    // ช่วงที่ค้างนานคือสลับแท็บกลับมา ไม่ใช่เครื่องช้า
-    if (elapsed > 250) return;
-    this.slowFrames = Math.max(0, this.slowFrames + (elapsed > 22 ? 1 : -2));
-    if (this.slowFrames < 45 || this.quality <= 0.5) return;
-    this.slowFrames = 0;
-    this.quality -= 0.25;
-    // ภาพเมืองกับอีโมจิใช้ของเดิมต่อได้ ไม่ต้องสร้างใหม่ให้สะดุด
-    this.fitCanvas();
+    // ช่วงที่ค้างนานคือสลับแท็บกลับมา และตอนเตรียมภาพย่อมช้ากว่าปกติ
+    if (elapsed > 250 || this.unmade.length || this.steady) return;
+    this.watched++;
+    this.watchedTime += elapsed;
+    if (this.watched < 45) return;
+    const average = this.watchedTime / this.watched;
+    this.watched = 0;
+    this.watchedTime = 0;
+    if (average < 20) return;
+    if (this.quality > 0.5) {
+      this.quality -= 0.25;
+      // ภาพเมืองกับอีโมจิใช้ของเดิมต่อได้ ไม่ต้องสร้างใหม่ให้สะดุด
+      this.fitCanvas();
+    } else {
+      // ลดสุดแล้วยังไม่ทัน: 30 fps จังหวะสม่ำเสมอดูลื่นกว่า 40 ที่กระตุก
+      this.steady = true;
+      this.frameGap = STEADY_FRAME_GAP;
+    }
   }
 
   private step(dt: number) {
@@ -621,7 +647,7 @@ export class Fireworks {
     const speed = radius * drag;
 
     for (const { x, y, inner } of SHAPES[kind]()) {
-      if (this.sparks.length >= MAX_SPARKS) return;
+      if (this.sparks.length >= this.maxSparks) return;
       const look = this.look(style, inner, depth);
       this.sparks.push({
         ...look,
@@ -778,7 +804,6 @@ export class Fireworks {
         this.horizon - top,
       );
     }
-    // วาดก่อนแม่น้ำ เงาของคนจึงสะท้อนในน้ำด้วย
     this.waterfront.drawPeople(ctx, dpr);
     this.renderRiver();
     this.waterfront.drawBoats(ctx, dpr);
@@ -838,23 +863,34 @@ export class Fireworks {
 
   /** หางแสงจาง ๆ หลังอีโมจิ ทำให้ยังรู้สึกว่าเป็นพลุ */
   private renderTails() {
-    const { ctx } = this;
-    let color: Rgb | null = null;
+    const { ctx, dpr } = this;
     for (const spark of this.sparks) {
       if (spark.age < 0 || spark.depth !== "focus") continue;
       const alpha = (1 - spark.age / spark.life) ** 3 * 0.5;
       // จางจนมองไม่เห็นแล้ว ไม่ต้องวาด
       if (alpha < 0.03) continue;
-      if (spark.color !== color) {
-        color = spark.color;
-        ctx.strokeStyle = rgba(color, 1);
-      }
+      const { color, x, y, vx, vy } = spark;
+      const streak = remember(this.sprites, rgba(color, 1), () =>
+        this.sheet.addStreak(color),
+      );
+      const speed = Math.hypot(vx, vy);
+      if (speed < 1) continue;
+      const cos = (vx / speed) * dpr;
+      const sin = (vy / speed) * dpr;
+      const thick = spark.size * 0.1;
+      ctx.setTransform(cos, sin, -sin, cos, x * dpr, y * dpr);
       ctx.globalAlpha = alpha;
-      ctx.lineWidth = spark.size * 0.07;
-      ctx.beginPath();
-      ctx.moveTo(spark.x - spark.vx * 0.22, spark.y - spark.vy * 0.22);
-      ctx.lineTo(spark.x, spark.y);
-      ctx.stroke();
+      ctx.drawImage(
+        streak.image,
+        streak.x + 2,
+        streak.y,
+        8,
+        streak.size,
+        -speed * 0.22,
+        -thick / 2,
+        speed * 0.22,
+        thick,
+      );
     }
   }
 
@@ -885,11 +921,9 @@ export class Fireworks {
   }
 
   private sprite(emoji: string, depth: Depth) {
-    return remember(this.sprites, `${depth}${emoji}`, () => {
-      // ภาพเบลอไม่ต้องละเอียดมาก ใช้พิกเซลน้อยลงได้
-      const pixels = depth === "focus" ? 44 * this.dpr : 40;
-      return emojiSprite(emoji, pixels, DEPTHS[depth].blur);
-    });
+    return remember(this.sprites, `${depth}${emoji}`, () =>
+      this.sheet.addEmoji(emoji, DEPTHS[depth].blur),
+    );
   }
 
   /** แปะอีโมจิที่เตรียมไว้หนึ่งตัว ความเบลอตามระยะอยู่ในภาพอยู่แล้ว */
@@ -902,14 +936,14 @@ export class Fireworks {
     alpha: number,
   ) {
     const { ctx, dpr } = this;
-    const { image, extent } = this.sprite(emoji, depth);
+    const { image, extent, x: left, y: top, size: side } = this.sprite(emoji, depth);
     const cos = Math.cos(angle) * dpr;
     const sin = Math.sin(angle) * dpr;
     // ขนาดเดิมนับรวมขอบของภาพ ตัวอีโมจิจริงเล็กกว่านั้นเล็กน้อย
     const full = size * 0.78 * extent;
     ctx.setTransform(cos, sin, -sin, cos, x * dpr, y * dpr);
     ctx.globalAlpha = alpha;
-    ctx.drawImage(image, -full / 2, -full / 2, full, full);
+    ctx.drawImage(image, left, top, side, side, -full / 2, -full / 2, full, full);
   }
 
   private renderGlyphs() {
@@ -1001,29 +1035,20 @@ export class Fireworks {
     };
   }
 
-  /** ย่อและกลับหัวฉากเหนือน้ำเก็บไว้หนึ่งภาพ แล้วส่ายทีละแถบให้ดูเหมือนผิวน้ำ */
+  /**
+   * วาดเมือง แสง และพลุแบบย่อกลับหัวไว้หนึ่งภาพ แล้วส่ายทีละแถบให้ดูเหมือนผิวน้ำ
+   * อย่าก๊อปปี้ canvas หลักมาทำเงา การ์ดจอมือถือต้องคัดลอกทั้งจอทุกเฟรม ช้ามาก
+   */
   private renderRiver() {
-    const { ctx, canvas, mirror } = this;
+    const { ctx, mirror } = this;
     const reflection = mirror.getContext("2d");
     if (!reflection) return;
     const { width, height: depth } = mirror;
-    // บีบทั้งท้องฟ้าลงในแม่น้ำ พลุที่อยู่สูงจึงสะท้อนด้วย
-    reflection.setTransform(1, 0, 0, -1, 0, depth);
-    reflection.clearRect(0, 0, width, depth);
-    reflection.drawImage(
-      canvas,
-      0,
-      0,
-      canvas.width,
-      this.horizon * this.dpr,
-      0,
-      0,
-      width,
-      depth,
-    );
+    // มือถือวาดเงาใหม่ทุก 3 เฟรม ผิวน้ำยังส่ายทุกเฟรมจึงมองไม่ออก
+    if (!this.phone || this.drawn++ % 3 === 0) this.renderMirror(reflection);
 
     this.resetPen();
-    const strip = 3;
+    const strip = this.phone ? 5 : 3;
     for (let y = 0; y < depth; y += strip) {
       const far = y / depth;
       const sway = Math.sin(y * 0.55 + this.clock * 2.4) * (1 + far * 7);
@@ -1040,6 +1065,33 @@ export class Fireworks {
         this.width,
         tall,
       );
+    }
+  }
+
+  private renderMirror(reflection: CanvasRenderingContext2D) {
+    const { width, height: depth } = this.mirror;
+    // บีบทั้งท้องฟ้าลงในแม่น้ำ พลุที่อยู่สูงจึงสะท้อนด้วย
+    const squash = depth / this.horizon;
+    reflection.setTransform(1, 0, 0, 1, 0, 0);
+    reflection.globalAlpha = 1;
+    reflection.clearRect(0, 0, width, depth);
+    reflection.setTransform(width / this.width, 0, 0, -squash, 0, depth);
+    for (const { x, y, radius, age, color } of this.glows) {
+      const flare = this.flares.get(color);
+      if (!flare) continue;
+      reflection.globalAlpha = Math.pow(1 - age / 1.1, 2) * 0.3;
+      reflection.drawImage(flare, x - radius, y - radius, radius * 2, radius * 2);
+    }
+    for (const { emoji, depth: range, x, y, size, age, life } of this.sparks) {
+      if (age < 0 || range === "near") continue;
+      const { image, x: left, y: top, size: side } = this.sprite(emoji, range);
+      reflection.globalAlpha = clamp((1 - age / life) / 0.35, 0, 1);
+      reflection.drawImage(image, left, top, side, side, x - size / 2, y - size / 2, size, size);
+    }
+    if (this.skyline) {
+      const { image, top, rows } = this.skyline;
+      reflection.globalAlpha = 1;
+      reflection.drawImage(image, 0, 0, image.width, rows, 0, top, this.width, this.horizon - top);
     }
   }
 }

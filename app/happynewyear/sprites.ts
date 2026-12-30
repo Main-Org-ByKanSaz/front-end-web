@@ -9,6 +9,10 @@ export const rgba = ([r, g, b]: Rgb, alpha: number) =>
 
 export interface Sprite {
   image: HTMLCanvasElement;
+  /** ตำแหน่งและขนาดของช่องในแผ่นรวม */
+  x: number;
+  y: number;
+  size: number;
   /** ขนาดภาพรวมขอบเบลอ เทียบกับขนาดอีโมจิ 1 หน่วย */
   extent: number;
 }
@@ -48,7 +52,7 @@ function spread(source: HTMLCanvasElement, radius: number, turn: number) {
 }
 
 /** blur = รัศมีความเบลอ เทียบกับขนาดอีโมจิ (0 = คมชัด) */
-export function emojiSprite(emoji: string, pixels: number, blur: number): Sprite {
+function emojiImage(emoji: string, pixels: number, blur: number) {
   // เผื่อขอบไว้ บางระบบวาดอีโมจิกว้างกว่าขนาดฟอนต์ และความเบลอต้องมีที่บาน
   const extent = 1.3 + blur * 2;
   const image = newCanvas(pixels * extent);
@@ -67,6 +71,55 @@ export function emojiSprite(emoji: string, pixels: number, blur: number): Sprite
       2,
   );
   return { image: lensBlur(image, blur * pixels), extent };
+}
+
+/**
+ * รวมภาพเล็กทุกภาพไว้ในแผ่นเดียว การ์ดจอจึงวาดอีโมจิทั้งฉากรวดเดียวได้
+ * ไม่ต้องสลับภาพไปมาหลายร้อยครั้งต่อเฟรม ซึ่งช้ามากบนมือถือ
+ */
+export class SpriteSheet {
+  private readonly image: HTMLCanvasElement;
+  private readonly columns: number;
+  private readonly cell: number;
+  private used = 0;
+
+  /** dpr = ความละเอียดของอีโมจิคมชัด, count = จำนวนช่อง */
+  constructor(
+    private readonly dpr: number,
+    count: number,
+  ) {
+    this.cell = Math.ceil(Math.max(44 * dpr * 1.3, 40 * 1.7)) + 2;
+    this.columns = Math.ceil(Math.sqrt(count));
+    const rows = Math.ceil(count / this.columns);
+    this.image = newCanvas(this.columns * this.cell, rows * this.cell);
+  }
+
+  addEmoji(emoji: string, blur: number): Sprite {
+    // ภาพเบลอไม่ต้องละเอียดมาก ใช้พิกเซลน้อยลงได้
+    const { image, extent } = emojiImage(emoji, blur ? 40 : 44 * this.dpr, blur);
+    const at = this.nextCell();
+    this.image.getContext("2d")?.drawImage(image, at.x, at.y);
+    return { image: this.image, ...at, size: image.width, extent };
+  }
+
+  /** แถบสีสำหรับหางแสง ขอบบนล่างนุ่ม */
+  addStreak(color: Rgb): Sprite {
+    const at = this.nextCell();
+    const ctx = this.image.getContext("2d");
+    if (ctx) {
+      ctx.fillStyle = rgba(color, 1);
+      ctx.fillRect(at.x, at.y + 2, 12, 8);
+    }
+    return { image: this.image, ...at, size: 12, extent: 1 };
+  }
+
+  private nextCell() {
+    const index = this.used++;
+    return {
+      x: (index % this.columns) * this.cell,
+      y: Math.floor(index / this.columns) * this.cell,
+    };
+  }
 }
 
 /** ดวงไฟเล็กขอบคม ใช้เรียงเป็นตัวเลขปี */

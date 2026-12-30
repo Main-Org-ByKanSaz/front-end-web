@@ -168,6 +168,7 @@
  */
 .shine {
   overflow: hidden;
+  opacity: 0;
   transform: translateX(-100%);
   will-change: transform;
   -webkit-mask-image: linear-gradient(105deg, transparent 38%, #000 50%, transparent 62%);
@@ -178,6 +179,17 @@
   transform: translateX(100%);
   will-change: transform;
   background-image: linear-gradient(rgb(255 200 105 / 0.95) 0 0);
+}
+
+/* มือถือ: ไม่มีช่องแสงวิ่ง เหลือชั้นสีทองคงที่ชั้นเดียวที่ค่อย ๆ สว่างแล้วจาง */
+@media (pointer: coarse) {
+  .shine {
+    display: none;
+  }
+
+  .tint::before {
+    background-image: linear-gradient(#ffe2a0, #ffbf5e);
+  }
 }
 
 /* พลุลูกแรกใช้เวลา 0.9 วิ แล้วสะเก็ดเรียงเป็นตัวเลขอีกราว 1 วิ */
