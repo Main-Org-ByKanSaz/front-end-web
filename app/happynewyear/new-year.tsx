@@ -235,7 +235,17 @@ export function NewYear({ className }: { className: string }) {
           <span aria-hidden="true">💌</span> For someone special
         </button>
       )}
-      {letterOpen && <SecretLetter onClose={() => setLetterOpen(false)} />}
+      {letterOpen && (
+        <SecretLetter
+          onClose={() => setLetterOpen(false)}
+          onFinish={() => {
+            // กลับเป็นลิงก์ปกติโดยไม่โหลดหน้าใหม่ พลุกับเพลงจึงเล่นต่อ
+            setLetterOpen(false);
+            setHasSecret(false);
+            window.history.replaceState(null, "", window.location.pathname);
+          }}
+        />
+      )}
 
       <p className={styles.credit}>Created by Kan</p>
 

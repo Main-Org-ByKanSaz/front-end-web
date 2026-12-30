@@ -30,7 +30,15 @@ const PETALS = Array.from({ length: 20 }, (_, i) => {
 });
 
 /** ซองจดหมายลับ: ซองพลิกกลับ ฝาเปิด แล้วจดหมายเลื่อนออกมา (จังหวะทั้งหมดอยู่ในไฟล์ CSS) */
-export function SecretLetter({ onClose }: { onClose: () => void }) {
+export function SecretLetter({
+  onClose,
+  onFinish,
+}: {
+  /** ปิดชั่วคราว (แตะรอบ ๆ หรือกด Esc) ยังเปิดซองใหม่ได้ */
+  onClose: () => void;
+  /** กดปุ่ม "ปิดจดหมาย" */
+  onFinish: () => void;
+}) {
   const [opened, setOpened] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const letterRef = useRef<HTMLElement>(null);
@@ -121,7 +129,7 @@ export function SecretLetter({ onClose }: { onClose: () => void }) {
           />
           <p>{MESSAGE}</p>
           <p className={styles.closing}>{CLOSING}</p>
-          <button type="button" onClick={onClose}>
+          <button type="button" onClick={onFinish}>
             ปิดจดหมาย
           </button>
         </article>
