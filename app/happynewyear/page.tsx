@@ -1,11 +1,19 @@
 import type { Metadata } from "next";
-import { Kanit } from "next/font/google";
+import { Great_Vibes, Kanit } from "next/font/google";
 
 import { NewYear } from "./new-year";
 
 const kanit = Kanit({
   subsets: ["thai", "latin"],
-  weight: ["600", "700", "800"],
+  weight: ["400", "600", "700", "800"],
+});
+
+// ลายมือบนซองลับ ใช้เฉพาะตอนเปิดซอง จึงไม่โหลดล่วงหน้า
+const script = Great_Vibes({
+  subsets: ["latin"],
+  weight: "400",
+  preload: false,
+  variable: "--font-script",
 });
 
 export const metadata: Metadata = {
@@ -14,5 +22,5 @@ export const metadata: Metadata = {
 };
 
 export default function HappyNewYearPage() {
-  return <NewYear className={kanit.className} />;
+  return <NewYear className={`${kanit.className} ${script.variable}`} />;
 }

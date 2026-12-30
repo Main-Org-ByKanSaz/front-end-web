@@ -254,7 +254,8 @@
 
 .gate button:focus-visible,
 .sound:focus-visible,
-.blessings:focus-visible {
+.blessings:focus-visible,
+.secret:focus-visible {
   outline: 3px solid #fff3ee;
   outline-offset: 4px;
 }
@@ -352,6 +353,55 @@
 
 .blessings:hover {
   background: #c90f40;
+}
+
+/* ปุ่มซองคำอวยพรลับ อยู่เหนือปุ่มสุ่มคำอวยพร */
+.secret {
+  position: absolute;
+  left: max(0.5rem, env(safe-area-inset-left));
+  bottom: calc(max(0.5rem, env(safe-area-inset-bottom)) + 4.125rem);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+  padding-inline: 1rem;
+  border-radius: 999px;
+  color: #6b0f33;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  background: linear-gradient(#ffe9b8, #f0c56f);
+  cursor: pointer;
+}
+
+/* จอแคบ: ยกคำแนะนำขึ้นเหนือปุ่มนี้ จะได้ไม่ทับกัน */
+@media (max-width: 48rem) {
+  .hint:has(~ .secret) {
+    inset-inline: 1rem;
+    bottom: max(7dvh, calc(env(safe-area-inset-bottom) + 8.25rem));
+  }
+}
+
+/* วงทองกระเพื่อมเบา ๆ ให้รู้ว่ามีของพิเศษ */
+.secret::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 2px solid #f3cf86;
+  border-radius: 999px;
+  animation: secret 2.4s ease-out infinite;
+}
+
+@keyframes secret {
+  to {
+    opacity: 0;
+    transform: scale(1.12, 1.5);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .secret::after {
+    animation: none;
+  }
 }
 
 /* ปุ่มเปิดปิดเพลง มุมล่างขวา */

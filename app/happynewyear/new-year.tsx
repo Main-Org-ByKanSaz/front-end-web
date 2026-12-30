@@ -1,11 +1,16 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import { Fireworks, type Point } from "./fireworks";
 import { Melody } from "./melody";
 import styles from "./new-year.module.css";
+
+// จดหมายลับมีรูปอยู่ข้างใน จึงโหลดเฉพาะลิงก์ ?best=1
+const loadSecretLetter = () => import("./secret-letter").then((module) => module.SecretLetter);
+const SecretLetter = dynamic(loadSecretLetter, { ssr: false });
 
 const GREETING = "Happy New Year";
 
@@ -102,6 +107,9 @@ export function NewYear({ className }: { className: string }) {
   const [started, setStarted] = useState(false);
   const [soundOn, setSoundOn] = useState(true);
   const [tapped, setTapped] = useState(false);
+  /** เปิดด้วยลิงก์ /happynewyear?best=1 เท่านั้น */
+  const [hasSecret, setHasSecret] = useState(false);
+  const [letterOpen, setLetterOpen] = useState(false);
   const stageRef = useRef<HTMLElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -145,6 +153,10 @@ export function NewYear({ className }: { className: string }) {
     if (started || !yearRef.current) return;
     showRef.current?.begin(yearRef.current);
     melodyRef.current?.start();
+    if (new URLSearchParams(window.location.search).get("best") === "1") {
+      setHasSecret(true);
+      void loadSecretLetter();
+    }
     setStarted(true);
   };
 
@@ -212,6 +224,18 @@ export function NewYear({ className }: { className: string }) {
           <span aria-hidden="true">🎲</span> สุ่มคำอวยพร
         </Link>
       )}
+
+      {started && hasSecret && (
+        <button
+          type="button"
+          className={styles.secret}
+          onClick={() => setLetterOpen(true)}
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <span aria-hidden="true">💌</span> For someone special
+        </button>
+      )}
+      {letterOpen && <SecretLetter onClose={() => setLetterOpen(false)} />}
 
       <p className={styles.credit}>Created by Kan</p>
 
